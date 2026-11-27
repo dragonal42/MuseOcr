@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MuseOCR · Scanner une partition</title>
+<style>
+  :root {
+    --bg: #f5f5ef; --card: #fffefa; --text: #252b27; --muted: #535f55; --line: #d4dbcf;
+    --accent: #365847; --accent-soft: #edf2e9; --gold: #ddbd73; --ok: #365847;
+    --err: #962e2e; --err-soft: #fbeeea; --radius: 18px;
+    --shadow: 0 14px 40px rgb(39 61 48 / .08);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: clamp(24px, 7vw, 72px) 16px 32px; }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 28px; }
+  .brand-mark { display: grid; place-items: center; flex: 0 0 48px; height: 50px; border-radius: 15px 15px 15px 5px;
+    background: var(--accent); color: var(--gold); font: 32px Georgia, serif; }
+  .brand-name { font-weight: 750; font-size: 1.45rem; letter-spacing: -.035em; }
+  h1 { margin: 0 0 4px; font-size: clamp(1.55rem, 4.5vw, 2.2rem); line-height: 1.15; letter-spacing: -.035em; }
+  .intro { color: var(--muted); margin: 0 0 22px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: clamp(16px, 4vw, 28px); }
+  [hidden] { display: none !important; }
+
+  .tabs { display: flex; gap: 4px; padding: 4px; background: var(--bg); border-radius: 12px; margin-bottom: 20px; }
+  .tabs button { flex: 1; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; padding: 8px; border-radius: 9px; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--accent); color: #fff; }
+  :is(button, a, input):focus-visible { outline: 3px solid #947135; outline-offset: 3px; }
+
+  .drop { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; text-align: center;
+    padding: clamp(24px, 7vw, 44px) 12px; border: 2px dashed #9eaf9d; border-radius: 14px;
+    background: var(--accent-soft); color: var(--text); font: inherit; cursor: pointer; }
+  .drop:hover, body.dragging .drop { border-color: var(--accent); background: #e5eddf; }
+  .drop svg { width: 28px; height: 28px; color: var(--accent); margin-bottom: 4px; }
+  .drop strong { font-size: 1.1rem; }
+  .drop span { color: var(--muted); font-size: .9rem; }
+
+  form.url { display: flex; flex-direction: column; gap: 12px; }
+  label { font-weight: 600; }
+  input:is([type=url], [type=password]) { width: 100%; font: inherit; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); }
+  input[type=url]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .hint { color: var(--muted); font-size: .875rem; margin: 0; }
+  .source-hint { margin-top: 12px; }
+  .access { display: grid; gap: 6px; margin-bottom: 16px; }
+  .input-error { color: var(--err); margin: 12px 0 0; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 10px; padding: 12px 18px;
+    font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; background: var(--accent); color: #fff; }
+  .btn.ghost { background: var(--card); color: var(--accent); border: 1px solid #9eaf9d; }
+  .btn:hover { filter: brightness(1.08); }
+
+  .file { margin: 0 0 20px; font-size: 1.2rem; font-weight: 650; overflow-wrap: anywhere; }
+  ol.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+  .steps li { display: grid; grid-template-columns: 24px 1fr; gap: 12px; align-items: start; color: var(--muted); }
+  .steps li > div { min-width: 0; }
+  .steps .title { font-weight: 600; }
+  .steps li.active, .steps li.done { color: var(--text); }
+  .steps .detail { font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }
+  .icon { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; }
+  .active .icon { border-color: var(--accent-soft); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+  .done .icon { border: 0; background: var(--ok); }
+  .done .icon::after { content: ""; width: 6px; height: 11px; border: solid #fff; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
+  .failed .icon { border: 0; background: var(--err); }
+  .failed .icon::after { content: "!"; color: #fff; font-weight: 700; font-size: 14px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .active .icon { animation: none; } .bar > i { transition: none; } }
+  .bar { height: 6px; margin-top: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 3px; transition: width .3s; }
+
+  .foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: .875rem; flex-wrap: wrap; }
+  .result { margin-top: 20px; padding: 16px; border-radius: 12px; display: flex; flex-direction: column; gap: 12px; }
+  .result.ok { background: var(--accent-soft); }
+  .result.err { background: var(--err-soft); color: var(--err); }
+  .result .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .result .btn { max-width: 100%; text-align: center; overflow-wrap: anywhere; }
+  .warn { border-left: 3px solid var(--gold); padding-left: 10px; }
+  details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; color: var(--muted); max-height: 240px; overflow: auto; }
+  footer { color: var(--muted); font-size: .85rem; margin-top: 20px; }
+  @media (max-width: 420px) { .result .actions > * { width: 100%; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="brand-mark" aria-hidden="true">♫</span>
+    <span class="brand-name">MuseOCR</span>
+  </header>
+
+  <section class="card" id="pick" aria-labelledby="pick-title">
+    <h1 id="pick-title">Scanner une partition</h1>
+    <p class="intro">Créez un fichier MusicXML à importer dans Bibi Trumpet ou à corriger dans MuseScore.</p>
+    <label class="access">Code d’accès MuseOCR
+      <input type="password" id="access-key" autocomplete="off" placeholder="Code fourni par votre serveur">
+    </label>
+    <div class="tabs" role="tablist" aria-label="Source de la partition">
+      <button id="tab-pdf" type="button" role="tab" aria-selected="true" aria-controls="panel-pdf" data-tab="pdf">Fichier PDF</button>
+      <button id="tab-video" type="button" role="tab" aria-selected="false" aria-controls="panel-video" data-tab="video" tabindex="-1">Vidéo YouTube</button>
+    </div>
+    <div id="panel-pdf" role="tabpanel" aria-labelledby="tab-pdf" data-panel="pdf">
+      <button class="drop" type="button" aria-describedby="pdf-hint">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        <strong>Choisir un PDF</strong>
+        <span>ou déposer le fichier ici · 100 Mo max.</span>
+      </button>
+      <input id="pdf" type="file" accept="application/pdf,.pdf" hidden>
+      <p class="hint source-hint" id="pdf-hint">Pour une partition papier, numérisez-la en PDF à 300 dpi si possible.</p>
+    </div>
+    <div id="panel-video" role="tabpanel" aria-labelledby="tab-video" data-panel="video" hidden>
+      <form class="url">
+        <label for="url">Lien de la vidéo</label>
+        <input type="url" id="url" required placeholder="https://www.youtube.com/watch?v=…">
+        <p class="hint">Choisissez une vidéo où chaque page de la partition reste fixe quelques secondes.</p>
+        <button class="btn" type="submit">Convertir la vidéo</button>
+      </form>
+    </div>
+    <p class="input-error" id="input-error" role="alert" hidden></p>
+  </section>
+
+  <section class="card" id="work" hidden>
+    <h2 class="file" id="source" tabindex="-1"></h2>
+    <ol class="steps" id="steps"></ol>
+    <div class="result" id="result" hidden></div>
+    <div class="foot"><span id="elapsed"></span><button class="btn ghost" id="cancel">Annuler</button></div>
+  </section>
+
+  <footer>Reconnaissance musicale par Audiveris</footer>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const BIBI_URL = "https://billiar.info/jeux/bibitrumpet/";
+const PHASES = {
+  pdf: [["upload", "Envoi du fichier"], ["omr", "Reconnaissance de la musique"], ["export", "Export MusicXML"]],
+  video: [["download", "Téléchargement de la vidéo"], ["frames", "Extraction des pages"], ["omr", "Reconnaissance de la musique"], ["export", "Export MusicXML"]],
+};
+let xhr, timer, downloadUrl, returnFocus;
+const tabs = [...document.querySelectorAll("[data-tab]")];
+const inputError = $("#input-error");
+
+for (const [index, tab] of tabs.entries()) {
+  tab.onclick = () => {
+    inputError.hidden = true;
+    for (const t of tabs) {
+      t.setAttribute("aria-selected", String(t === tab));
+      t.tabIndex = t === tab ? 0 : -1;
+    }
+    for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== tab.dataset.tab;
+  };
+  tab.onkeydown = (event) => {
+    const target = { ArrowLeft: (index + tabs.length - 1) % tabs.length,
+      ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+    if (!Number.isInteger(target)) return;
+    event.preventDefault();
+    tabs[target].click();
+    tabs[target].focus();
+  };
+}
+
+const fileInput = $("#pdf");
+$(".drop").onclick = () => fileInput.click();
+fileInput.onchange = () => {
+  const [file] = fileInput.files;
+  fileInput.value = "";
+  if (file) startPdf(file);
+};
+
+// Le fichier peut être lâché n'importe où sur la page.
+let depth = 0;
+addEventListener("dragenter", (e) => {
+  e.preventDefault();
+  if (!$("#pick").hidden && e.dataTransfer.types.includes("Files") && depth++ === 0) {
+    document.body.classList.add("dragging");
+  }
+});
+addEventListener("dragleave", () => { if (depth > 0 && --depth === 0) document.body.classList.remove("dragging"); });
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", (e) => {
+  e.preventDefault(); depth = 0; document.body.classList.remove("dragging");
+  const f = e.dataTransfer.files[0];
+  if (!f || $("#pick").hidden) return;
+  tabs[0].click();
+  startPdf(f);
+});
+
+$("form.url").onsubmit = (e) => {
+  e.preventDefault();
+  const body = new FormData();
+  body.set("url", $("#url").value.trim());
+  start("video", $("#url").value.trim(), body);
+};
+
+function startPdf(file) {
+  let error = "";
+  if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) error = "Choisissez un fichier PDF.";
+  else if (file.size === 0) error = "Ce PDF est vide.";
+  else if (file.size > 100_000_000) error = "Choisissez un PDF de 100 Mo maximum.";
+  if (error) {
+    inputError.hidden = false;
+    inputError.textContent = error;
+    return;
+  }
+  const body = new FormData();
+  body.set("pdf", file);
+  start("pdf", file.name, body);
+}
+
+function start(kind, label, body) {
+  depth = 0;
+  document.body.classList.remove("dragging");
+  returnFocus = kind === "pdf" ? $(".drop") : $("#url");
+  $("#pick").hidden = true; $("#work").hidden = false; $("#result").hidden = true; $("#cancel").hidden = false;
+  $("#source").textContent = label;
+  $("#source").focus();
+  $("#steps").innerHTML = PHASES[kind].map(([id, title]) =>
+    `<li data-phase="${id}"><span class="icon"></span><div><div class="title">${title}</div><div class="detail"></div><div class="bar" hidden><i></i></div></div></li>`).join("");
+  const t0 = Date.now();
+  const tick = () => { const s = Math.round((Date.now() - t0) / 1000); $("#elapsed").textContent = `Temps écoulé : ${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`; };
+  tick(); timer = setInterval(tick, 1000);
+
+  const request = xhr = new XMLHttpRequest();
+  let seen = 0, finished = false;
+  request.open("POST", "convert");
+  const accessKey = $("#access-key").value.trim();
+  if (accessKey) request.setRequestHeader("Authorization", `Bearer ${accessKey}`);
+  if (kind === "pdf") {
+    update({ phase: "upload", progress: 0 });
+    request.upload.onprogress = (e) => e.lengthComputable && update({ phase: "upload", progress: e.loaded / e.total, detail: `${(e.loaded / 1e6).toFixed(1)} / ${(e.total / 1e6).toFixed(1)} Mo` });
+  }
+  request.onprogress = () => {
+    if (request.status !== 200 || finished) return;
+    const lines = request.responseText.slice(seen).split("\n");
+    const last = lines.pop();
+    seen = request.responseText.length - last.length;
+    for (const line of lines) {
+      if (!line) continue;
+      let event;
+      try {
+        event = JSON.parse(line);
+      } catch {
+        event = { phase: "error", detail: "Le serveur a renvoyé une réponse illisible." };
+      }
+      update(event);
+      if (event.phase === "done" || event.phase === "error") {
+        finished = true;
+        break;
+      }
+    }
+  };
+  request.onload = () => {
+    request.onprogress();
+    if (request.status !== 200) update({ phase: "error", detail: request.status === 413
+      ? "Ce fichier dépasse la limite autorisée par le serveur."
+      : [400, 401, 503].includes(request.status) && request.responseText.trim() ? request.responseText : `Erreur du serveur (HTTP ${request.status}).` });
+    else if (!finished) update({ phase: "error", detail: "La connexion avec le serveur a été interrompue." });
+  };
+  request.onerror = () => {
+    if (!finished) update({ phase: "error", detail: "Impossible de joindre le serveur." });
+  };
+  request.send(body);
+}
+
+function update(e) {
+  const items = [...document.querySelectorAll("#steps li")];
+  if (e.phase === "done" || e.phase === "error") return finish(e, items);
+  const idx = items.findIndex((li) => li.dataset.phase === e.phase);
+  if (idx < 0) return;
+  items.forEach((li, i) => {
+    li.className = i < idx ? "done" : i === idx ? "active" : "";
+    if (i < idx) { li.querySelector(".bar").hidden = true; li.querySelector(".detail").textContent = ""; }
+  });
+  const li = items[idx];
+  if (e.detail != null) li.querySelector(".detail").textContent = e.detail;
+  const bar = li.querySelector(".bar");
+  bar.hidden = e.progress == null;
+  if (e.progress != null) bar.firstChild.style.width = `${Math.round(e.progress * 100)}%`;
+}
+
+function finish(e, items) {
+  clearInterval(timer); xhr = null;
+  $("#cancel").hidden = true;
+  const r = $("#result");
+  r.hidden = false;
+  if (e.phase === "done") {
+    items.forEach((li) => { li.className = "done"; li.querySelector(".bar").hidden = true; li.querySelector(".detail").textContent = ""; });
+    downloadUrl = URL.createObjectURL(new Blob([Uint8Array.from(atob(e.data), (c) => c.charCodeAt(0))], { type: "application/vnd.recordare.musicxml" }));
+    r.className = "result ok";
+    r.innerHTML = `<strong tabindex="-1">Partition prête</strong><span class="filename"></span><span class="warn"></span>
+      <div class="actions"><a class="btn" download>Télécharger le MusicXML (.mxl)</a>
+      <a class="btn ghost" href="${BIBI_URL}" target="_blank" rel="noopener">Ouvrir Bibi Trumpet</a></div>
+      <p class="hint">Téléchargez le fichier, puis choisissez-le avec <b>Importer</b> dans Bibi Trumpet. Vous pouvez le relire et le corriger dans MuseScore avant l’import.</p>`;
+    const a = r.querySelector("[download]");
+    a.href = downloadUrl; a.download = e.name;
+    r.querySelector(".filename").textContent = e.name;
+    const w = r.querySelector(".warn");
+    w.hidden = !e.warning; w.textContent = e.warning || "";
+  } else {
+    const active = items.find((li) => li.className === "active");
+    if (active) { active.className = "failed"; active.querySelector(".bar").hidden = true; }
+    r.className = "result err";
+    r.innerHTML = `<strong tabindex="-1">La conversion a échoué</strong><span class="msg"></span>${e.log ? "<details><summary>Détails techniques</summary><pre></pre></details>" : ""}`;
+    r.querySelector(".msg").textContent = e.detail;
+    if (e.log) r.querySelector("pre").textContent = e.log;
+  }
+  r.querySelector("strong").focus();
+  $("#cancel").textContent = e.phase === "done" ? "Scanner une autre partition" : "Réessayer";
+  $("#cancel").hidden = false;
+}
+
+$("#cancel").onclick = () => { xhr?.abort(); clearInterval(timer); xhr = null; reset(); };
+
+function reset() {
+  if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+  downloadUrl = null;
+  $("#cancel").textContent = "Annuler";
+  $("#work").hidden = true;
+  $("#pick").hidden = false;
+  inputError.hidden = true;
+  returnFocus?.focus();
+}
+</script>
+</body>
+</html>

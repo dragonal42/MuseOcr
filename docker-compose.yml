@@ -1,0 +1,24 @@
+services:
+  museocr:
+    build: .
+    image: museocr:latest
+    container_name: museocr
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORTOCR:-3000}:3000"
+    environment:
+      MUSEOCR_API_KEY: ${MUSEOCR_API_KEY:?Définissez MUSEOCR_API_KEY dans .env}
+      BIBI_ORIGINS: ${BIBI_ORIGINS:-https://billiar.info}
+      TZ: ${TZ:-Europe/Paris}
+    networks:
+      - proxy-net
+    labels:
+      caddy: ${CADDY_URL:-museocr.billiar.info}
+      caddy.reverse_proxy: "{{upstreams 3000}}"
+      caddy_ingress_network: proxy-net
+
+networks:
+  proxy-net:
+    external: true
