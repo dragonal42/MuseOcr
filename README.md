@@ -6,7 +6,7 @@ MuseOCR transforme un PDF ou des photos de partition en MusicXML compressé (`.m
 
 Le Compose utilise le réseau externe `proxy-net` partagé avec Caddy Docker Proxy. Le label `caddy` configure le nom `museocr.billiar.info` et Caddy relaie les requêtes HTTPS vers le port interne 3000 du conteneur via ce réseau. Le DNS doit pointer vers le serveur qui reçoit le trafic pour Caddy.
 
-Lancez ces commandes dans le dossier du projet. La clé générée dans `.env` donne accès à l’API et aux conversions depuis la page web. La commande de création du fichier est à faire une seule fois.
+Lancez ces commandes dans le dossier du projet. La page web MuseOCR est publique. La clé générée dans `.env` protège l’API utilisée par Bibi Trumpet. La commande de création du fichier est à faire une seule fois.
 
 ```sh
 cp -n .env.example .env
@@ -45,7 +45,7 @@ Pour un appel depuis un navigateur, `BIBI_ORIGINS` contient les origines autoris
 ## Convertir un PDF depuis la page web
 
 1. Numérisez la partition papier en PDF, de préférence à 300 dpi. Depuis un téléphone, enregistrez le scan en PDF avant de le sélectionner.
-2. Dans MuseOCR, saisissez le code d’accès, puis utilisez **Choisir un PDF** ou glissez le fichier dans la page. L’onglet **Vidéo YouTube** permet aussi de coller un lien et de lancer la conversion.
+2. Dans MuseOCR, utilisez **Choisir un PDF** ou glissez le fichier dans la page. L’onglet **Vidéo YouTube** permet aussi de coller un lien et de lancer la conversion.
 3. Cliquez sur **Télécharger le MusicXML (.mxl)**. Relisez le résultat, notamment les rythmes, les altérations, les liaisons et la transposition. Dans MuseScore, vous pouvez corriger la partition puis l’enregistrer en `.mscz`.
 4. Cliquez sur **Ouvrir Bibi Trumpet**, puis sur **Importer**. Choisissez le `.mxl` téléchargé ou le `.mscz` corrigé. Pour un conducteur, sélectionnez la partie de trompette après l’import.
 

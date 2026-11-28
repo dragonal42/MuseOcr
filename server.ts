@@ -348,7 +348,6 @@ Bun.serve({
     },
     "/convert": {
       async POST(req) {
-        if (API_KEY && !authorized(req)) return new Response("Code d’accès MuseOCR manquant ou incorrect.", { status: 401 });
         const form = await req.formData();
         const pdf = form.get("pdf");
         if (pdf instanceof File) {
