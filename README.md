@@ -18,6 +18,8 @@ docker compose logs -f museocr
 
 Ouvrez [MuseOCR en HTTPS](https://museocr.billiar.info) après la mise en service de Caddy. La commande `curl -fsS https://museocr.billiar.info/healthz` doit afficher `ok`. Pour arrêter le service, utilisez `docker compose down`.
 
+Dans Dockhand, déployez la branche `main` avec **Build images on deploy**. Compose construit l’image à partir du code récupéré. Laissez **Re-pull images** désactivé pour cette image construite localement.
+
 Le premier démarrage télécharge les outils et construit l’image Linux x86-64. Sur un Mac ARM, Docker l’exécute en émulation. Pour reproduire la configuration sur une autre machine, installez [Docker Desktop sous Windows](https://docs.docker.com/desktop/setup/install/windows-install/) ou [Docker Compose sous Linux](https://docs.docker.com/compose/install/linux/), puis créez le réseau `proxy-net` si nécessaire avec `docker network create proxy-net`.
 
 ## Photographier une partition dans Bibi Trumpet

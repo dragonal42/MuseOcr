@@ -2,6 +2,7 @@ services:
   museocr:
     build: .
     image: museocr:latest
+    pull_policy: build
     container_name: museocr
     platform: linux/amd64
     init: true
