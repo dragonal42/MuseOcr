@@ -4,7 +4,7 @@ MuseOCR transforme un PDF ou des photos de partition en MusicXML compressé (`.m
 
 ## Installation sur Docker avec Caddy
 
-Le Compose utilise le réseau externe `proxy-net` partagé avec Caddy Docker Proxy. Le label `caddy` configure le nom `museocr.billiar.info` et Caddy relaie les requêtes HTTPS vers le port 3000 du conteneur. Le DNS doit pointer vers le serveur qui reçoit le trafic pour Caddy. Le port local est publié sur l’interface de boucle uniquement.
+Le Compose utilise le réseau externe `proxy-net` partagé avec Caddy Docker Proxy. Le label `caddy` configure le nom `museocr.billiar.info` et Caddy relaie les requêtes HTTPS vers le port interne 3000 du conteneur via ce réseau. Le DNS doit pointer vers le serveur qui reçoit le trafic pour Caddy.
 
 Lancez ces commandes dans le dossier du projet. La clé générée dans `.env` donne accès à l’API et aux conversions depuis la page web. La commande de création du fichier est à faire une seule fois.
 
@@ -16,7 +16,7 @@ docker compose up -d --build
 docker compose logs -f museocr
 ```
 
-Ouvrez [MuseOCR en HTTPS](https://museocr.billiar.info) après la mise en service de Caddy. Depuis le serveur, `curl http://localhost:3000/healthz` doit afficher `ok`. Pour arrêter le service, utilisez `docker compose down`.
+Ouvrez [MuseOCR en HTTPS](https://museocr.billiar.info) après la mise en service de Caddy. La commande `curl -fsS https://museocr.billiar.info/healthz` doit afficher `ok`. Pour arrêter le service, utilisez `docker compose down`.
 
 Le premier démarrage télécharge les outils et construit l’image Linux x86-64. Sur un Mac ARM, Docker l’exécute en émulation. Pour reproduire la configuration sur une autre machine, installez [Docker Desktop sous Windows](https://docs.docker.com/desktop/setup/install/windows-install/) ou [Docker Compose sous Linux](https://docs.docker.com/compose/install/linux/), puis créez le réseau `proxy-net` si nécessaire avec `docker network create proxy-net`.
 
