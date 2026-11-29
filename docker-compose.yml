@@ -8,9 +8,14 @@ services:
     init: true
     restart: unless-stopped
     environment:
-      MUSEOCR_API_KEY: ${MUSEOCR_API_KEY:?Définissez MUSEOCR_API_KEY dans .env}
       BIBI_ORIGINS: ${BIBI_ORIGINS:-https://billiar.info}
       TZ: ${TZ:-Europe/Paris}
+      MUSEOCR_TRUST_PROXY: "1"
+      MUSEOCR_RETENTION_HOURS: ${MUSEOCR_RETENTION_HOURS:-168}
+      MUSEOCR_VAPID_PUBLIC_KEY: ${MUSEOCR_VAPID_PUBLIC_KEY:-}
+      MUSEOCR_VAPID_PRIVATE_KEY: ${MUSEOCR_VAPID_PRIVATE_KEY:-}
+    volumes:
+      - /opt/museocr:/data
     networks:
       - proxy-net
     labels:

@@ -3,3 +3,5 @@
 .env
 __pycache__/
 .bun-cache/
+node_modules/
+data/

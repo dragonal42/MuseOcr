@@ -38,7 +38,7 @@
 
   form.url { display: flex; flex-direction: column; gap: 12px; }
   label { font-weight: 600; }
-  input[type=url] { width: 100%; font: inherit; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); }
+  input[type=url], input[type=file], select { width: 100%; font: inherit; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); }
   input[type=url]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .hint { color: var(--muted); font-size: .875rem; margin: 0; }
   .source-hint { margin-top: 12px; }
@@ -75,6 +75,12 @@
   .warn { border-left: 3px solid var(--gold); padding-left: 10px; }
   details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; color: var(--muted); max-height: 240px; overflow: auto; }
   footer { color: var(--muted); font-size: .85rem; margin-top: 20px; }
+  #history { margin-top: 16px; }
+  #history h2 { font-size: 1.12rem; margin: 0 0 12px; }
+  #history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  #history-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  #history-list button:first-child { flex: 1; text-align: left; overflow-wrap: anywhere; justify-content: start; }
+  #request-id { overflow-wrap: anywhere; }
   @media (max-width: 420px) { .result .actions > * { width: 100%; } }
 </style>
 </head>
@@ -90,7 +96,18 @@
     <p class="intro">Créez un fichier MusicXML à importer dans Bibi Trumpet ou à corriger dans MuseScore.</p>
     <div class="tabs" role="tablist" aria-label="Source de la partition">
       <button id="tab-pdf" type="button" role="tab" aria-selected="true" aria-controls="panel-pdf" data-tab="pdf">Fichier PDF</button>
+      <button id="tab-photos" type="button" role="tab" aria-selected="false" aria-controls="panel-photos" data-tab="photos" tabindex="-1">Photos</button>
       <button id="tab-video" type="button" role="tab" aria-selected="false" aria-controls="panel-video" data-tab="video" tabindex="-1">Vidéo YouTube</button>
+    </div>
+    <div id="panel-photos" role="tabpanel" aria-labelledby="tab-photos" data-panel="photos" hidden>
+      <form class="url" id="photos-form">
+        <label for="photos">Photos de la partition</label>
+        <input id="photos" type="file" accept="image/*,.heic,.heif" multiple required>
+        <p class="hint">Jusqu’à six pages dans l’ordre de lecture, 12 Mio par photo.</p>
+        <label for="mode">Nettoyage des pages</label>
+        <select id="mode"><option value="gray">Niveaux de gris</option><option value="bw">Noir et blanc</option></select>
+        <button class="btn" type="submit">Convertir les photos</button>
+      </form>
     </div>
     <div id="panel-pdf" role="tabpanel" aria-labelledby="tab-pdf" data-panel="pdf">
       <button class="drop" type="button" aria-describedby="pdf-hint">
@@ -114,9 +131,14 @@
 
   <section class="card" id="work" hidden>
     <h2 class="file" id="source" tabindex="-1"></h2>
+    <p class="hint" id="request-id"></p>
     <ol class="steps" id="steps"></ol>
     <div class="result" id="result" hidden></div>
     <div class="foot"><span id="elapsed"></span><button class="btn ghost" id="cancel">Annuler</button></div>
+  </section>
+  <section class="card" id="history" aria-labelledby="history-title" hidden>
+    <h2 id="history-title">Mes conversions</h2>
+    <ul id="history-list"></ul>
   </section>
 
   <footer>Reconnaissance musicale par Audiveris</footer>
@@ -125,11 +147,21 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const BIBI_URL = "https://billiar.info/jeux/bibitrumpet/";
+const JOBS_URL = "/api/v1/jobs";
+const STORAGE = "museocr-jobs-v1";
+const BASE = [["upload", "Envoi des fichiers"], ["queued", "Fichiers reçus"], ["prepare", "Préparation des pages"]];
+const END = [["omr", "Reconnaissance de la musique"], ["export", "Export MusicXML"]];
 const PHASES = {
-  pdf: [["upload", "Envoi du fichier"], ["omr", "Reconnaissance de la musique"], ["export", "Export MusicXML"]],
-  video: [["download", "Téléchargement de la vidéo"], ["frames", "Extraction des pages"], ["omr", "Reconnaissance de la musique"], ["export", "Export MusicXML"]],
+  pdf: [...BASE, ...END], photos: [...BASE, ...END],
+  video: [...BASE, ["download", "Téléchargement de la vidéo"], ["frames", "Extraction des pages"], ...END],
 };
-let xhr, timer, downloadUrl, returnFocus;
+let xhr, timer, pollTimer, current, returnFocus;
+let history = [];
+try {
+  const saved = JSON.parse(localStorage.getItem(STORAGE) || "[]");
+  if (Array.isArray(saved)) history = saved.filter(item => item && typeof item.label === "string" &&
+    Object.hasOwn(PHASES, item.kind) && /^[0-9a-f-]{36}$/.test(item.id));
+} catch {}
 const tabs = [...document.querySelectorAll("[data-tab]")];
 const inputError = $("#input-error");
 
@@ -178,11 +210,26 @@ addEventListener("drop", (e) => {
   startPdf(f);
 });
 
-$("form.url").onsubmit = (e) => {
+$("#panel-video form").onsubmit = (e) => {
   e.preventDefault();
   const body = new FormData();
   body.set("url", $("#url").value.trim());
   start("video", $("#url").value.trim(), body);
+};
+
+$("#photos-form").onsubmit = (e) => {
+  e.preventDefault();
+  const files = [...$("#photos").files];
+  if (!files.length || files.length > 6 || files.some(file => !file.size || file.size > 12 * 1024 * 1024)) {
+    inputError.textContent = "Choisissez une à six photos de 12 Mio maximum.";
+    inputError.hidden = false;
+    return;
+  }
+  const body = new FormData();
+  for (const file of files) body.append("photos", file);
+  body.set("mode", $("#mode").value);
+  start("photos", files[0].name, body);
+  $("#photos-form").reset();
 };
 
 function startPdf(file) {
@@ -200,57 +247,118 @@ function startPdf(file) {
   start("pdf", file.name, body);
 }
 
-function start(kind, label, body) {
+function saveHistory() {
+  try { localStorage.setItem(STORAGE, JSON.stringify(history)); } catch {}
+}
+
+function renderHistory() {
+  const state = { sending: "Envoi à vérifier", queued: "En attente", processing: "En cours", completed: "Prête", failed: "Échec", missing: "Indisponible" };
+  const list = $("#history-list");
+  $("#history").hidden = !history.length;
+  list.replaceChildren();
+  for (const job of history) {
+    const row = document.createElement("li");
+    const open = document.createElement("button");
+    open.className = "btn ghost";
+    open.textContent = `${job.label} · ${state[job.status] || state.sending}`;
+    open.onclick = () => { if (!xhr) { openJob(job); poll(job); } };
+    open.disabled = Boolean(xhr);
+    const remove = document.createElement("button");
+    remove.className = "btn ghost";
+    remove.textContent = "Oublier";
+    remove.setAttribute("aria-label", `Oublier ${job.label}`);
+    remove.disabled = Boolean(xhr);
+    remove.onclick = () => {
+      if (current === job) reset();
+      history = history.filter(item => item !== job);
+      saveHistory();
+      renderHistory();
+    };
+    row.append(open, remove);
+    list.append(row);
+  }
+}
+
+function openJob(job) {
+  clearTimeout(pollTimer);
+  clearInterval(timer);
+  current = job;
   depth = 0;
   document.body.classList.remove("dragging");
-  returnFocus = kind === "pdf" ? $(".drop") : $("#url");
-  $("#pick").hidden = true; $("#work").hidden = false; $("#result").hidden = true; $("#cancel").hidden = false;
-  $("#source").textContent = label;
+  returnFocus = job.kind === "pdf" ? $(".drop") : job.kind === "photos" ? $("#photos") : $("#url");
+  $("#pick").hidden = true; $("#work").hidden = false; $("#result").hidden = true;
+  $("#cancel").textContent = "Retour aux conversions";
+  $("#source").textContent = job.label;
+  $("#request-id").textContent = `Demande ${job.id}`;
   $("#source").focus();
-  $("#steps").innerHTML = PHASES[kind].map(([id, title]) =>
+  $("#steps").innerHTML = PHASES[job.kind].map(([id, title]) =>
     `<li data-phase="${id}"><span class="icon"></span><div><div class="title">${title}</div><div class="detail"></div><div class="bar" hidden><i></i></div></div></li>`).join("");
-  const t0 = Date.now();
+  const t0 = job.at;
   const tick = () => { const s = Math.round((Date.now() - t0) / 1000); $("#elapsed").textContent = `Temps écoulé : ${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`; };
   tick(); timer = setInterval(tick, 1000);
+}
 
+function start(kind, label, body) {
+  const job = { id: crypto.randomUUID(), kind, label, at: Date.now(), status: "sending" };
+  history.unshift(job);
+  saveHistory();
+  openJob(job);
   const request = xhr = new XMLHttpRequest();
-  let seen = 0, finished = false;
-  request.open("POST", "convert");
-  if (kind === "pdf") {
-    update({ phase: "upload", progress: 0 });
-    request.upload.onprogress = (e) => e.lengthComputable && update({ phase: "upload", progress: e.loaded / e.total, detail: `${(e.loaded / 1e6).toFixed(1)} / ${(e.total / 1e6).toFixed(1)} Mo` });
-  }
-  request.onprogress = () => {
-    if (request.status !== 200 || finished) return;
-    const lines = request.responseText.slice(seen).split("\n");
-    const last = lines.pop();
-    seen = request.responseText.length - last.length;
-    for (const line of lines) {
-      if (!line) continue;
-      let event;
-      try {
-        event = JSON.parse(line);
-      } catch {
-        event = { phase: "error", detail: "Le serveur a renvoyé une réponse illisible." };
-      }
-      update(event);
-      if (event.phase === "done" || event.phase === "error") {
-        finished = true;
-        break;
-      }
+  renderHistory();
+  $("#cancel").textContent = "Annuler l’envoi";
+  request.open("POST", JOBS_URL);
+  request.responseType = "json";
+  request.setRequestHeader("Idempotency-Key", job.id);
+  update({ phase: "upload", progress: 0 });
+  request.upload.onprogress = (e) => e.lengthComputable && update({ phase: "upload", progress: e.loaded / e.total, detail: `${(e.loaded / 1e6).toFixed(1)} / ${(e.total / 1e6).toFixed(1)} Mo` });
+  request.onload = () => {
+    xhr = null;
+    $("#cancel").textContent = "Retour aux conversions";
+    if (request.status === 202 && request.response?.id === job.id) {
+      showStatus(job, request.response);
+      if (["queued", "processing"].includes(job.status)) poll(job);
+    } else {
+      job.status = "failed";
+      job.message = request.response?.error?.message || `L’envoi a échoué (HTTP ${request.status}).`;
+      saveHistory();
+      renderHistory();
+      update({ phase: "error", detail: job.message });
     }
   };
-  request.onload = () => {
-    request.onprogress();
-    if (request.status !== 200) update({ phase: "error", detail: request.status === 413
-      ? "Ce fichier dépasse la limite autorisée par le serveur."
-      : [400, 503].includes(request.status) && request.responseText.trim() ? request.responseText : `Erreur du serveur (HTTP ${request.status}).` });
-    else if (!finished) update({ phase: "error", detail: "La connexion avec le serveur a été interrompue." });
-  };
   request.onerror = () => {
-    if (!finished) update({ phase: "error", detail: "Impossible de joindre le serveur." });
+    xhr = null;
+    renderHistory();
+    update({ phase: "error", detail: "Connexion interrompue. Rouvrez la demande pour vérifier si l’envoi a abouti." });
   };
   request.send(body);
+}
+
+function showStatus(job, data) {
+  if (job.status !== data.status) {
+    job.status = data.status;
+    saveHistory();
+    renderHistory();
+  }
+  update({ ...data, detail: data.error?.message || data.detail });
+}
+
+async function poll(job) {
+  try {
+    const response = await fetch(`${JOBS_URL}/${job.id}`, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    if (current !== job) return;
+    if (response.status === 404) return showStatus(job, {
+      status: "missing", phase: "error", detail: job.message || "Demande expirée ou envoi non confirmé.",
+    });
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (current !== job) return;
+    showStatus(job, data);
+    if (data.status === "completed" || data.status === "failed") return;
+  } catch {
+    if (current !== job) return;
+    $("#elapsed").textContent = "Connexion interrompue. Nouvelle tentative en cours.";
+  }
+  pollTimer = setTimeout(() => poll(job), 2500);
 }
 
 function update(e) {
@@ -270,21 +378,19 @@ function update(e) {
 }
 
 function finish(e, items) {
-  clearInterval(timer); xhr = null;
-  $("#cancel").hidden = true;
+  clearInterval(timer);
   const r = $("#result");
   r.hidden = false;
   if (e.phase === "done") {
     items.forEach((li) => { li.className = "done"; li.querySelector(".bar").hidden = true; li.querySelector(".detail").textContent = ""; });
-    downloadUrl = URL.createObjectURL(new Blob([Uint8Array.from(atob(e.data), (c) => c.charCodeAt(0))], { type: "application/vnd.recordare.musicxml" }));
     r.className = "result ok";
     r.innerHTML = `<strong tabindex="-1">Partition prête</strong><span class="filename"></span><span class="warn"></span>
       <div class="actions"><a class="btn" download>Télécharger le MusicXML (.mxl)</a>
-      <a class="btn ghost" href="${BIBI_URL}" target="_blank" rel="noopener">Ouvrir Bibi Trumpet</a></div>
-      <p class="hint">Téléchargez le fichier, puis choisissez-le avec <b>Importer</b> dans Bibi Trumpet. Vous pouvez le relire et le corriger dans MuseScore avant l’import.</p>`;
+      <a class="btn ghost" href="${BIBI_URL}?museocrJob=${current.id}" target="_blank" rel="noopener">Ouvrir Bibi Trumpet</a></div>
+      <p class="hint">Vous pouvez aussi télécharger le MusicXML pour le relire et le corriger dans MuseScore.</p>`;
     const a = r.querySelector("[download]");
-    a.href = downloadUrl; a.download = e.name;
-    r.querySelector(".filename").textContent = e.name;
+    a.href = `${JOBS_URL}/${current.id}/result`; a.download = e.filename;
+    r.querySelector(".filename").textContent = e.filename;
     const w = r.querySelector(".warn");
     w.hidden = !e.warning; w.textContent = e.warning || "";
   } else {
@@ -296,21 +402,25 @@ function finish(e, items) {
     if (e.log) r.querySelector("pre").textContent = e.log;
   }
   r.querySelector("strong").focus();
-  $("#cancel").textContent = e.phase === "done" ? "Scanner une autre partition" : "Réessayer";
-  $("#cancel").hidden = false;
+  $("#cancel").textContent = "Retour aux conversions";
 }
 
-$("#cancel").onclick = () => { xhr?.abort(); clearInterval(timer); xhr = null; reset(); };
+$("#cancel").onclick = () => reset();
 
 function reset() {
-  if (downloadUrl) URL.revokeObjectURL(downloadUrl);
-  downloadUrl = null;
-  $("#cancel").textContent = "Annuler";
+  xhr?.abort();
+  xhr = null;
+  current = null;
+  clearInterval(timer);
+  clearTimeout(pollTimer);
   $("#work").hidden = true;
   $("#pick").hidden = false;
   inputError.hidden = true;
-  returnFocus?.focus();
+  const selected = $("[data-tab][aria-selected=true]");
+  (returnFocus?.closest("[hidden]") ? selected : returnFocus)?.focus();
+  renderHistory();
 }
+renderHistory();
 </script>
 </body>
 </html>

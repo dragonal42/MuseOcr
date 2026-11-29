@@ -1,5 +1,9 @@
 *
 !server.ts
+!jobs.ts
+!push.ts
+!package.json
+!bun.lock
 !index.html
 !scan.py
 !requirements-scan.txt

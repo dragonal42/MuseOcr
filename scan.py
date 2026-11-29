@@ -143,6 +143,7 @@ def scan_photos(sources, output, mode):
             page = page.convert("1", dither=Image.Dither.NONE)
         page.save(path, dpi=(dpi, dpi))
         images.append(str(path))
+        print(json.dumps({"page": number, "total": len(sources)}), flush=True)
     with output.open("wb") as pdf:
         img2pdf.convert(*images, outputstream=pdf)
     print(json.dumps({"uncropped": uncropped}))

@@ -3,7 +3,9 @@
 # ponytail: pour un arm64 natif, compiler Audiveris depuis les sources (Gradle + JDK 21).
 FROM --platform=$BUILDPLATFORM oven/bun:1 AS build
 WORKDIR /app
-COPY server.ts index.html ./
+COPY package.json bun.lock ./
+RUN bun install --production --frozen-lockfile
+COPY server.ts jobs.ts push.ts index.html ./
 RUN bun build server.ts --compile --minify --sourcemap=none --target=bun-linux-x64 --outfile museocr
 
 FROM ubuntu:24.04
@@ -31,6 +33,6 @@ COPY requirements-scan.txt ./
 RUN python3 -m venv /opt/museocr-scan && /opt/museocr-scan/bin/pip install --no-cache-dir -r requirements-scan.txt
 COPY scan.py ./
 COPY --from=build /app/museocr ./
-ENV AUDIVERIS=/opt/audiveris/bin/Audiveris PORT=3000 SCAN_PYTHON=/opt/museocr-scan/bin/python
+ENV AUDIVERIS=/opt/audiveris/bin/Audiveris PORT=3000 SCAN_PYTHON=/opt/museocr-scan/bin/python MUSEOCR_DATA_DIR=/data
 EXPOSE 3000
 CMD ["./museocr"]
