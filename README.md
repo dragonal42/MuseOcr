@@ -1,6 +1,6 @@
 # MuseOCR
 
-MuseOCR transforme un PDF ou des photos de partition en MusicXML compressé (`.mxl`). Le fichier s’ouvre dans MuseScore pour la correction ou dans Bibi Trumpet pour travailler la partie de trompette. L’onglet YouTube accepte aussi les vidéos qui affichent le conducteur page par page.
+MuseOCR transforme un PDF ou des photos de partition en MusicXML compressé (`.mxl`). Le fichier s’ouvre dans MuseScore pour la correction ou dans [Bibi Trumpet](https://github.com/dragonal42/bibi-trumpet) pour travailler la partie de trompette. L’onglet YouTube accepte aussi les vidéos qui affichent le conducteur page par page.
 
 ## Installation sur Docker avec Caddy
 
@@ -19,6 +19,43 @@ Ouvrez [MuseOCR en HTTPS](https://museocr.billiar.info) après la mise en servic
 Dans Dockhand, déployez la branche `main` avec **Build images on deploy**. Compose construit l’image à partir du code récupéré. Laissez **Re-pull images** désactivé pour cette image construite localement.
 
 Le premier démarrage télécharge les outils et construit l’image Linux x86-64. Sur un Mac ARM, Docker l’exécute en émulation. Pour reproduire la configuration sur une autre machine, installez [Docker Desktop sous Windows](https://docs.docker.com/desktop/setup/install/windows-install/) ou [Docker Compose sous Linux](https://docs.docker.com/compose/install/linux/), puis créez le réseau `proxy-net` si nécessaire avec `docker network create proxy-net`.
+
+## Configuration du fichier `.env`
+
+Placez `.env` à côté de `docker-compose.yml`. Dans Dockhand, saisissez ces mêmes valeurs dans les **variables d’environnement de la stack MuseOCR**, puis faites **Save & redeploy** pour recréer le conteneur. Avec la ligne de commande, appliquez les changements avec `docker compose up -d`.
+
+Le [modèle `.env.example`](.env.example) peut être copié tel quel pour démarrer avec les valeurs par défaut. Conservez le fichier `.env` en dehors de Git. La clé privée VAPID reste sur le serveur.
+
+### Variables lues par le Compose fourni
+
+| Variable | Valeur par défaut | Utilisation |
+| --- | --- | --- |
+| `CADDY_URL` | `museocr.billiar.info` | Nom d’hôte public utilisé par Caddy. Renseignez le domaine sans protocole ni chemin. |
+| `BIBI_ORIGINS` | `https://billiar.info` | Origines autorisées par CORS. Séparez-les par des virgules, sans chemin. Exemple pour un test local `https://billiar.info,http://localhost:5173`. |
+| `TZ` | `Europe/Paris` | Fuseau horaire du conteneur. Les horodatages de l’API et des journaux MuseOCR sont en UTC. |
+| `MUSEOCR_RETENTION_HOURS` | `168` (7 jours) | Durée de conservation après la fin du traitement, de `1` à `8760` heures. Utilisez `8760` pour 365 jours. Les conversions déjà terminées conservent leur date d’expiration. |
+| `MUSEOCR_VAPID_PUBLIC_KEY` | Vide | Valeur `publicKey` de la paire VAPID. La clé publique est diffusée par `GET /api/v1/push`. |
+| `MUSEOCR_VAPID_PRIVATE_KEY` | Vide | Valeur `privateKey` de la même paire. Renseignez les deux variables pour activer Web Push. |
+
+### Réglages avancés du conteneur et du serveur
+
+Pour modifier ces réglages sous Docker, déclarez-les sous `services.museocr.environment` dans le Compose, ou dans un fichier Compose de surcharge. Le fichier `.env` sert à l’interpolation Compose. Une variable ajoutée à `.env` entre dans le conteneur si le Compose la transmet. Hors Docker, définissez ces variables dans l’environnement du processus MuseOCR.
+
+| Variable | Valeur dans Docker ou par défaut | Utilisation |
+| --- | --- | --- |
+| `MUSEOCR_DATA_DIR` | `/data` dans l’image, `./data` hors Docker | Dossier des demandes, des résultats et des journaux. Le Compose monte `/opt/museocr` vers `/data`. Si vous changez le chemin interne, adaptez aussi la cible du montage. |
+| `MUSEOCR_TRUST_PROXY` | `1` dans le Compose Caddy, désactivé hors Compose | Utilise l’adresse transmise dans `X-Forwarded-For`. Activez-la quand le conteneur est accessible via un proxy de confiance qui contrôle cet en-tête. |
+| `MUSEOCR_VAPID_SUBJECT` | `https://billiar.info` | Contact déclaré au service Web Push. Accepte une URL HTTPS publique ou un URI `mailto:`. |
+| `BIBI_APP_URL` | `https://billiar.info/jeux/bibitrumpet/` | Adresse Bibi Trumpet incluse dans les données de la notification. Le service worker de l’application peut utiliser sa propre adresse d’installation. |
+| `PORT` | `3000` | Port d’écoute du serveur. Si vous le changez avec Caddy, adaptez aussi le port dans le label `caddy.reverse_proxy`. |
+| `AUDIVERIS` | `/opt/audiveris/bin/Audiveris` dans Docker | Chemin de l’exécutable Audiveris. Hors Docker, le chemin de repli est `/Applications/Audiveris.app/Contents/MacOS/Audiveris`. |
+| `SCAN_PYTHON` | `/opt/museocr-scan/bin/python` dans Docker, `python3` hors Docker | Exécutable Python utilisé pour redresser et nettoyer les photos. |
+| `SCAN_SCRIPT` | `/app/scan.py` | Chemin du script de préparation des photos. Indiquez le chemin local si vous lancez MuseOCR hors Docker. |
+| `PAGE_TURN` | `0.02` | Seuil de changement d’image utilisé par FFmpeg pour repérer une tourne de page dans une vidéo. Augmentez-le pour ignorer davantage de petits mouvements. |
+
+`AUDIVERIS_VERSION` est un argument de construction de l’image, fixé à `5.11.0` par défaut. Pour le modifier, passez-le sous `services.museocr.build.args` ou avec `docker compose build --build-arg AUDIVERIS_VERSION=...`. La version doit fournir le paquet Ubuntu x86-64 attendu dans le Dockerfile.
+
+Pour publier une image sur un registre avec [`scripts/docker-publish.sh`](scripts/docker-publish.sh), utilisez `DOCKER_USER` et `DOCKER_TOKEN` pour une exécution automatisée. En mode interactif, le script peut demander ces deux valeurs. `DOCKER_REGISTRY` permet de choisir un registre autre que Docker Hub et `GARDER_SESSION=1` conserve la connexion Docker après la publication. Ces variables appartiennent à l’environnement du script de publication.
 
 ## Photographier une partition dans Bibi Trumpet
 
@@ -61,7 +98,123 @@ Les événements d’acceptation et de fin sont consignés dans `/opt/museocr/co
 
 ## Notifications de Bibi Trumpet
 
-Générez une seule paire de clés avec `npx --yes web-push@3.6.7 generate-vapid-keys --json`, puis configurez `MUSEOCR_VAPID_PUBLIC_KEY` et `MUSEOCR_VAPID_PRIVATE_KEY` dans la stack. Le navigateur envoie son abonnement sérialisé dans le champ multipart facultatif `pushSubscription`. MuseOCR émet une notification à la réussite ou à l’échec. Sur iPhone, installez Bibi Trumpet sur l’écran d’accueil et activez les notifications dans **Scanner**. La file et la récupération du fichier fonctionnent aussi sans notifications.
+MuseOCR envoie une notification à la réussite ou à l’échec d’une conversion lorsque la demande contient un abonnement Web Push. Sur iPhone, installez Bibi Trumpet sur l’écran d’accueil, ouvrez-le depuis son icône et autorisez les notifications dans **Scanner**. La file et la récupération du fichier fonctionnent aussi sans notifications.
+
+### Générer et installer les clés VAPID
+
+1. Sur une machine équipée de Docker, générez une paire de clés avec ce conteneur temporaire.
+
+   ```sh
+   docker run --rm node:22-alpine npx --yes web-push@3.6.7 generate-vapid-keys --json
+   ```
+
+   Si Node.js est déjà installé sur la machine, `npx --yes web-push@3.6.7 generate-vapid-keys --json` produit le même résultat.
+
+2. Dans `.env` ou dans les variables de la stack Dockhand, collez les **valeurs seules** du JSON, issues de la même génération. `publicKey` contient 87 caractères et `privateKey` en contient 43.
+
+   ```dotenv
+   MUSEOCR_VAPID_PUBLIC_KEY=valeur_de_publicKey
+   MUSEOCR_VAPID_PRIVATE_KEY=valeur_de_privateKey
+   ```
+
+3. Redéployez MuseOCR et vérifiez que l’API renvoie une clé publique.
+
+   ```sh
+   curl -fsS https://museocr.billiar.info/api/v1/push
+   ```
+
+   Une réponse `{"publicKey":null}` indique que les notifications sont désactivées. Si le journal indique `Vapid public key should be 65 bytes long when decoded`, vérifiez que vous avez copié uniquement `publicKey` dans la bonne variable. Si le conteneur ne démarre plus, videz les deux variables VAPID et redéployez pour rétablir les conversions pendant la correction. Conservez ensuite la même paire pour garder les abonnements existants.
+
+### Exemple JavaScript pour un client Web Push
+
+Cet exemple envoie un PDF depuis une page HTTPS. La page prépare le service worker et récupère la clé publique. Le clic demande l’autorisation et joint l’abonnement Push à la conversion. Si l’utilisateur refuse les notifications, l’envoi du PDF fonctionne quand même. Ajoutez l’origine de la page dans `BIBI_ORIGINS` si elle diffère de la valeur par défaut.
+
+```html
+<input id="partition" type="file" accept="application/pdf,.pdf">
+<button id="convertir" disabled>Convertir et notifier</button>
+<output id="message" role="status"></output>
+<script type="module">
+  const api = "https://museocr.billiar.info/api/v1";
+  const button = document.querySelector("#convertir");
+  const message = document.querySelector("#message");
+  const toBytes = key => Uint8Array.from(
+    atob(key.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)
+  );
+  let registration, publicKey;
+  try {
+    if ("serviceWorker" in navigator && "PushManager" in window && "Notification" in window) {
+      const config = await fetch(`${api}/push`);
+      if (config.ok) ({ publicKey } = await config.json());
+      if (publicKey) {
+        await navigator.serviceWorker.register("./sw.js");
+        registration = await navigator.serviceWorker.ready;
+      }
+    }
+  } catch {
+    message.textContent = "Notifications indisponibles.";
+  }
+  button.disabled = false;
+
+  button.addEventListener("click", async () => {
+    const pdf = document.querySelector("#partition").files[0];
+    if (!pdf) return;
+    button.disabled = true;
+    try {
+      const form = new FormData();
+      form.set("pdf", pdf);
+      if (registration && await Notification.requestPermission() === "granted") {
+        try {
+          const subscription = await registration.pushManager.getSubscription()
+            || await registration.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: toBytes(publicKey),
+            });
+          form.set("pushSubscription", JSON.stringify(subscription));
+        } catch {
+          message.textContent = "Envoi du PDF sans notifications.";
+        }
+      }
+      const id = crypto.randomUUID();
+      localStorage.setItem("derniere-conversion-museocr", id);
+      const response = await fetch(`${api}/jobs`, {
+        method: "POST",
+        headers: { "Idempotency-Key": id },
+        body: form,
+      });
+      const job = await response.json();
+      if (response.status !== 202) throw new Error(job.error?.message || "Envoi refusé.");
+      message.textContent = `Fichiers reçus. Demande ${job.id}.`;
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
+```
+
+Dans `sw.js`, ajoutez les deux événements ci-dessous. Au retour dans l’application, lisez le paramètre `museocrJob` pour consulter le statut et récupérer le `.mxl` via les routes de l’API.
+
+```js
+self.addEventListener("push", event => {
+  const job = event.data?.json();
+  if (!job || !["completed", "failed"].includes(job.status)) return;
+  event.waitUntil(self.registration.showNotification(job.title, {
+    body: job.body,
+    tag: `museocr-${job.id}`,
+    data: { id: job.id },
+  }));
+});
+
+self.addEventListener("notificationclick", event => {
+  const id = event.notification.data?.id;
+  if (!id) return;
+  event.notification.close();
+  const url = new URL(self.registration.scope);
+  url.searchParams.set("museocrJob", id);
+  event.waitUntil(self.clients.openWindow(url.href));
+});
+```
 
 ## Convertir un PDF depuis la page web
 
