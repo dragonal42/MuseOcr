@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MuseOCR · Scanner une partition</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
   :root {
     --bg: #f5f5ef; --card: #fffefa; --text: #252b27; --muted: #535f55; --line: #d4dbcf;
@@ -37,6 +38,8 @@
   .drop span { color: var(--muted); font-size: .9rem; }
 
   form.url { display: flex; flex-direction: column; gap: 12px; }
+  .video-file { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+  #video-layout { margin: 6px 0 16px; }
   label { font-weight: 600; }
   input[type=url], input[type=file], select { width: 100%; font: inherit; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); }
   input[type=url]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -97,7 +100,7 @@
     <div class="tabs" role="tablist" aria-label="Source de la partition">
       <button id="tab-pdf" type="button" role="tab" aria-selected="true" aria-controls="panel-pdf" data-tab="pdf">Fichier PDF</button>
       <button id="tab-photos" type="button" role="tab" aria-selected="false" aria-controls="panel-photos" data-tab="photos" tabindex="-1">Photos</button>
-      <button id="tab-video" type="button" role="tab" aria-selected="false" aria-controls="panel-video" data-tab="video" tabindex="-1">Vidéo YouTube</button>
+      <button id="tab-video" type="button" role="tab" aria-selected="false" aria-controls="panel-video" data-tab="video" tabindex="-1">Vidéo</button>
     </div>
     <div id="panel-photos" role="tabpanel" aria-labelledby="tab-photos" data-panel="photos" hidden>
       <form class="url" id="photos-form">
@@ -119,11 +122,23 @@
       <p class="hint source-hint" id="pdf-hint">Pour une partition papier, numérisez-la en PDF à 300 dpi si possible.</p>
     </div>
     <div id="panel-video" role="tabpanel" aria-labelledby="tab-video" data-panel="video" hidden>
+      <label for="video-layout">Disposition des pages</label>
+      <select id="video-layout">
+        <option value="auto">Détection automatique</option>
+        <option value="single">Une seule page à la fois</option>
+        <option value="double">Deux pages côte à côte</option>
+      </select>
       <form class="url">
-        <label for="url">Lien de la vidéo</label>
+        <label for="url">Lien YouTube</label>
         <input type="url" id="url" required placeholder="https://www.youtube.com/watch?v=…">
         <p class="hint">Choisissez une vidéo où chaque page de la partition reste fixe quelques secondes.</p>
-        <button class="btn" type="submit">Convertir la vidéo</button>
+        <button class="btn" type="submit">Convertir le lien YouTube</button>
+      </form>
+      <form class="url video-file" id="video-form">
+        <label for="video-file">Importer un fichier vidéo</label>
+        <input id="video-file" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm,.mkv,.avi" required>
+        <p class="hint">MP4, MOV, M4V, WebM, MKV ou AVI · 100 Mo maximum.</p>
+        <button class="btn" type="submit">Convertir le fichier vidéo</button>
       </form>
     </div>
     <p class="input-error" id="input-error" role="alert" hidden></p>
@@ -154,6 +169,7 @@ const END = [["omr", "Reconnaissance de la musique"], ["export", "Export MusicXM
 const PHASES = {
   pdf: [...BASE, ...END], photos: [...BASE, ...END],
   video: [...BASE, ["download", "Téléchargement de la vidéo"], ["frames", "Extraction des pages"], ...END],
+  video_file: [...BASE, ["frames", "Extraction des pages"], ...END],
 };
 let xhr, timer, pollTimer, current, returnFocus;
 let history = [];
@@ -206,16 +222,40 @@ addEventListener("drop", (e) => {
   e.preventDefault(); depth = 0; document.body.classList.remove("dragging");
   const f = e.dataTransfer.files[0];
   if (!f || $("#pick").hidden) return;
+  if (f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(f.name)) {
+    $("#tab-video").click();
+    startVideo(f);
+    return;
+  }
   tabs[0].click();
   startPdf(f);
 });
 
-$("#panel-video form").onsubmit = (e) => {
+$("#panel-video form:not(.video-file)").onsubmit = (e) => {
   e.preventDefault();
   const body = new FormData();
   body.set("url", $("#url").value.trim());
+  body.set("layout", $("#video-layout").value);
   start("video", $("#url").value.trim(), body);
 };
+
+$("#video-form").onsubmit = (e) => {
+  e.preventDefault();
+  if (startVideo($("#video-file").files[0])) $("#video-form").reset();
+};
+
+function startVideo(file) {
+  if (!file?.size || file.size > 100_000_000) {
+    inputError.textContent = "Choisissez un fichier vidéo de 100 Mo maximum.";
+    inputError.hidden = false;
+    return false;
+  }
+  const body = new FormData();
+  body.set("video", file);
+  body.set("layout", $("#video-layout").value);
+  start("video_file", file.name, body);
+  return true;
+}
 
 $("#photos-form").onsubmit = (e) => {
   e.preventDefault();
@@ -285,7 +325,7 @@ function openJob(job) {
   current = job;
   depth = 0;
   document.body.classList.remove("dragging");
-  returnFocus = job.kind === "pdf" ? $(".drop") : job.kind === "photos" ? $("#photos") : $("#url");
+  returnFocus = { pdf: $(".drop"), photos: $("#photos"), video: $("#url"), video_file: $("#video-file") }[job.kind];
   $("#pick").hidden = true; $("#work").hidden = false; $("#result").hidden = true;
   $("#cancel").textContent = "Retour aux conversions";
   $("#source").textContent = job.label;
@@ -397,9 +437,22 @@ function finish(e, items) {
     const active = items.find((li) => li.className === "active");
     if (active) { active.className = "failed"; active.querySelector(".bar").hidden = true; }
     r.className = "result err";
-    r.innerHTML = `<strong tabindex="-1">La conversion a échoué</strong><span class="msg"></span>${e.log ? "<details><summary>Détails techniques</summary><pre></pre></details>" : ""}`;
+    r.innerHTML = '<strong tabindex="-1">La conversion a échoué</strong><span class="msg"></span>';
     r.querySelector(".msg").textContent = e.detail;
-    if (e.log) r.querySelector("pre").textContent = e.log;
+    if (e.error?.code === "youtube_auth_required" || e.error?.code === "youtube_download_failed") {
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      const button = document.createElement("button");
+      button.className = "btn ghost";
+      button.textContent = "Importer un fichier vidéo";
+      button.onclick = () => {
+        reset();
+        $("#tab-video").click();
+        $("#video-file").click();
+      };
+      actions.append(button);
+      r.append(actions);
+    }
   }
   r.querySelector("strong").focus();
   $("#cancel").textContent = "Retour aux conversions";

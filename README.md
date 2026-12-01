@@ -1,6 +1,6 @@
 # MuseOCR
 
-MuseOCR transforme un PDF ou des photos de partition en MusicXML compressé (`.mxl`). Le fichier s’ouvre dans MuseScore pour la correction ou dans [Bibi Trumpet](https://github.com/dragonal42/bibi-trumpet) pour travailler la partie de trompette. L’onglet YouTube accepte aussi les vidéos qui affichent le conducteur page par page.
+MuseOCR transforme un PDF, des photos ou une vidéo de partition en MusicXML compressé (`.mxl`). Le fichier s’ouvre dans MuseScore pour la correction ou dans [Bibi Trumpet](https://github.com/dragonal42/bibi-trumpet) pour travailler la partie de trompette. L’onglet **Vidéo** accepte un fichier local ou un lien YouTube qui affiche le conducteur page par page.
 
 ## Installation sur Docker avec Caddy
 
@@ -74,10 +74,11 @@ L’API ne demande aucun code. L’identifiant est un UUID aléatoire. Toute per
 | GET | `/api/v1/jobs/:id/result` | Fichier MusicXML compressé. Renvoie `409` tant que le fichier est indisponible et `404` après expiration. |
 | GET | `/api/v1/push` | Clé publique VAPID dans `publicKey`, ou `null` si les notifications sont désactivées. |
 
-Envoyez une à six images dans le champ multipart répété `photos`, dans l’ordre, un fichier `pdf` ou un lien YouTube dans `url`. Les images JPEG, PNG, WebP et HEIC/HEIF sont limitées à 12 Mio et 30 mégapixels chacune. Le champ `mode` vaut `gray` (par défaut) ou `bw`. Le champ facultatif `name` donne le nom du résultat.
+Envoyez une seule source par demande. Utilisez `photos` pour une à six images dans l’ordre, `pdf` pour un PDF, `url` pour un lien YouTube ou `video` pour un fichier vidéo. Les images JPEG, PNG, WebP et HEIC/HEIF sont limitées à 12 Mio et 30 mégapixels chacune. Le champ `mode` vaut `gray` (par défaut) ou `bw`. Pour une vidéo, `layout` accepte `auto` (par défaut), `single` (une page à la fois) ou `double` (deux pages côte à côte). Le champ facultatif `name` donne le nom du résultat.
 
 ```sh
 curl --fail-with-body -F "pdf=@partition.pdf" https://museocr.billiar.info/api/v1/jobs
+curl --fail-with-body -F "video=@conducteur.mov" -F "layout=single" https://museocr.billiar.info/api/v1/jobs
 curl --fail-with-body https://museocr.billiar.info/api/v1/jobs/ID
 curl --fail-with-body -o partition.mxl https://museocr.billiar.info/api/v1/jobs/ID/result
 ```
@@ -219,17 +220,23 @@ self.addEventListener("notificationclick", event => {
 ## Convertir un PDF depuis la page web
 
 1. Numérisez la partition papier en PDF, de préférence à 300 dpi. Depuis un téléphone, enregistrez le scan en PDF avant de le sélectionner.
-2. Dans MuseOCR, choisissez un PDF, des photos ou une vidéo YouTube. Après réception, vous pouvez fermer la page et reprendre la demande dans **Mes conversions**.
+2. Dans MuseOCR, choisissez un PDF, des photos, un fichier vidéo ou un lien YouTube. Après réception, vous pouvez fermer la page et reprendre la demande dans **Mes conversions**.
 3. Cliquez sur **Télécharger le MusicXML (.mxl)**. Relisez le résultat, notamment les rythmes, les altérations, les liaisons et la transposition. Dans MuseScore, vous pouvez corriger la partition puis l’enregistrer en `.mscz`.
 4. Cliquez sur **Ouvrir Bibi Trumpet** pour ouvrir la demande dans l’application. Pour un fichier corrigé, utilisez **Importer** et choisissez le `.mscz`. Pour un conducteur, sélectionnez la partie de trompette après l’import.
 
 L’import personnel est disponible pendant la séance. Pour mettre une même partition à disposition de plusieurs élèves, communiquez-leur le fichier à importer.
 
+### Importer une vidéo de partition
+
+Dans **Vidéo**, choisissez **Importer un fichier vidéo**, puis sélectionnez un MP4, MOV, M4V, WebM, MKV ou AVI de **100 Mo et une heure maximum**. Vous pouvez aussi coller un lien YouTube. Pour obtenir de bonnes images, laissez chaque page fixe quelques secondes et utilisez de préférence une vidéo nette en 1080p ou plus. Si une page paysage est coupée en deux, choisissez **Une seule page à la fois**.
+
+Certaines requêtes YouTube déclenchent un contrôle de connexion avant le téléchargement. MuseOCR affiche alors le code `youtube_auth_required` dans le statut de la demande et propose l’import du fichier vidéo. Si vous avez déjà la vidéo sur votre appareil, cet import fonctionne indépendamment de YouTube.
+
 ## Comment Sylvain l’a construit
 
 - [`index.html`](index.html) contient l’interface en HTML, CSS et JavaScript. Le navigateur enregistre une demande via `POST /api/v1/jobs` et demande son statut par identifiant.
 - [`server.ts`](server.ts) est un petit serveur TypeScript lancé avec Bun. Il pilote [Audiveris](https://github.com/Audiveris/audiveris), qui fait la reconnaissance optique de la musique (OMR). Audiveris transcrit d’abord la partition dans un projet de travail `.omr`, puis exporte le MusicXML en ignorant les pages qu’il a marquées invalides.
-- Pour YouTube, yt-dlp télécharge la vidéo. FFmpeg repère les changements de page, prend une image au milieu de chaque page fixe, retire les bordures noires lorsqu’il les détecte et découpe les doubles pages. img2pdf rassemble les images en PDF avant la transcription.
+- Pour YouTube, yt-dlp télécharge la vidéo. Pour un lien comme pour un fichier local, FFmpeg repère les changements de page, prend une image au milieu de chaque page fixe, retire les bordures noires lorsqu’il les détecte et découpe les doubles pages selon la disposition choisie. img2pdf rassemble les images en PDF avant la transcription.
 - [`Dockerfile`](Dockerfile) assemble le serveur et les outils dans la même image. Le serveur efface son dossier temporaire à la fin de chaque conversion.
 - [`scan.py`](scan.py) prépare les photos avec Pillow et OpenCV. img2pdf conserve les pages comme images dans le PDF intermédiaire.
 
@@ -237,5 +244,5 @@ L’import personnel est disponible pendant la séance. Pour mettre une même pa
 
 - Audiveris peut confondre des symboles ou ignorer une page. Une photo floue ou une vidéo peu nette donne souvent un résultat difficile à exploiter.
 - Pour un PDF à plusieurs mouvements, MuseOCR renvoie le premier fichier exporté. Le repérage demande des pages fixes à l’écran et peut échouer avec un défilement continu.
-- Si YouTube cesse de fonctionner, reconstruisez l’image avec `docker compose build --no-cache`, puis relancez `docker compose up -d`.
+- Si yt-dlp est devenu trop ancien pour lire YouTube, reconstruisez l’image avec `docker compose build --no-cache`, puis relancez `docker compose up -d`. Si YouTube demande une connexion, utilisez l’import de fichier vidéo.
 - Pour publier une image Docker depuis un dépôt Git, le script `scripts/docker-publish.sh --help` décrit les options et la gestion des versions par étiquette Git.

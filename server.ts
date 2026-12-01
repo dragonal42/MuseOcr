@@ -2,9 +2,10 @@ import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import page from "./index.html" with { type: "text" };
-import { ApiError, JobQueue, type JobSource, type Progress } from "./jobs";
+import favicon from "./favicon.svg" with { type: "text" };
+import { ApiError, JobQueue, VIDEO_INPUT, type JobSource, type Progress, type VideoLayout } from "./jobs";
 import { notify, pushPublicKey, readSubscription } from "./push";
 
 const AUDIVERIS = process.env.AUDIVERIS ?? "/Applications/Audiveris.app/Contents/MacOS/Audiveris";
@@ -19,6 +20,10 @@ const SCAN_SCRIPT = process.env.SCAN_SCRIPT ?? "/app/scan.py";
 const BIBI_ORIGINS = new Set((process.env.BIBI_ORIGINS ?? "https://billiar.info").split(",").map(s => s.trim()));
 const MAX_PHOTOS = 6;
 const MAX_PHOTO_BYTES = 12 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 100_000_000;
+const MAX_VIDEO_SECONDS = 3600;
+const VIDEO_FORMATS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts";
+const VIDEO_INPUT_OPTIONS = ["-protocol_whitelist", "file", "-format_whitelist", VIDEO_FORMATS];
 const JOB_TIMEOUT = 10 * 60 * 1000;
 const retentionHours = Number(process.env.MUSEOCR_RETENTION_HOURS ?? 168);
 if (!Number.isFinite(retentionHours) || retentionHours < 1 || retentionHours > 8760) {
@@ -104,77 +109,126 @@ async function scanDpi(pdf: string, signal: AbortSignal) {
   return dpi;
 }
 
-async function video(url: string, dir: string, send: Send, signal: AbortSignal) {
+async function downloadVideo(url: string, dir: string, send: Send, signal: AbortSignal) {
   send({ phase: "download", detail: "Connexion à YouTube", progress: 0 });
-  let title = "video";
-  let height = 0;
+  let title = "Vidéo YouTube";
+  let file = "";
+  let tooLong = false;
   await run(
     ["yt-dlp", "-f", "bv*/b", "-S", "res,tbr", // la plus grande résolution, puis le plus fort débit (portées plus nettes)
-      "--no-playlist", "--match-filter", "duration<=3600", "--newline", "--progress",
-      "--no-simulate", "--print", "before_dl:TITLE %(height)s %(title)s", "-o", join(dir, "video.%(ext)s"), "--", url],
+      "--no-playlist", "--match-filter", `duration<=${MAX_VIDEO_SECONDS}`, "--newline", "--progress",
+      "--no-simulate", "--print", "before_dl:TITLE %(title)s", "--print", "after_move:FILE %(filepath)s", "-o", join(dir, "video.%(ext)s"), "--", url],
     signal,
     (l) => {
-      const info = l.match(/^TITLE (\S+) (.*)$/);
-      if (info) [height, title] = [Number(info[1]) || 0, info[2]];
+      if (l.startsWith("TITLE ")) title = l.slice(6).trim() || title;
+      if (l.startsWith("FILE ")) file = l.slice(5);
+      if (l.includes("does not pass filter") && l.includes("duration")) tooLong = true;
       const pct = l.match(/^\[download\]\s+([\d.]+)%/);
       if (pct) send({ phase: "download", detail: title, progress: Number(pct[1]) / 100 });
     },
-  ).catch((e) => {
-    throw Object.assign(new Error(e.log?.match(/ERROR: (.*)/)?.[1] ?? "Téléchargement impossible."), { log: e.log });
+  ).catch(error => {
+    signal.throwIfAborted();
+    const log = String(error.log ?? error.message ?? "");
+    const blocked = /confirm you[’']re not a bot|sign in to confirm your age|login required|private video|members.only/i.test(log);
+    if (blocked) {
+      throw new ApiError(422, "youtube_auth_required",
+        "YouTube exige une connexion pour cette requête. Si vous avez le fichier vidéo, choisissez « Importer un fichier vidéo ».");
+    }
+    console.warn("Téléchargement YouTube impossible", log);
+    throw new ApiError(422, "youtube_download_failed",
+      "Le téléchargement YouTube a échoué. Vérifiez le lien ou importez le fichier vidéo.");
   });
-  const file = join(dir, (await readdir(dir)).find((f) => f.startsWith("video."))!);
+  if (tooLong) throw new ApiError(422, "video_too_long", "La vidéo doit durer une heure maximum.");
+  if (!file || dirname(resolve(file)) !== resolve(dir) || !basename(file).startsWith("video.") ||
+      !(await Bun.file(file).exists())) {
+    throw new ApiError(422, "youtube_download_failed", "YouTube n’a pas fourni de fichier vidéo. Vous pouvez importer le fichier directement.");
+  }
+  return { file, title };
+}
 
+async function probeVideo(file: string, signal: AbortSignal) {
+  const lines: string[] = [];
+  let metadata: { streams?: { width?: number; height?: number }[]; format?: { duration?: string } };
+  try {
+    await run(["ffprobe", "-v", "error", ...VIDEO_INPUT_OPTIONS, "-select_streams", "V:0",
+      "-show_entries", "stream=width,height:format=duration", "-of", "json", file], signal, line => lines.push(line));
+    metadata = JSON.parse(lines.join("\n"));
+  } catch {
+    signal.throwIfAborted();
+    throw new ApiError(422, "invalid_video", "Vidéo illisible. Formats acceptés : MP4, MOV, M4V, WebM, MKV ou AVI.");
+  }
+  const video = metadata.streams?.[0];
+  if (!video?.width || !video?.height) throw new ApiError(422, "invalid_video", "Le fichier ne contient aucune piste vidéo lisible.");
+  const duration = Number(metadata.format?.duration);
+  if (duration > MAX_VIDEO_SECONDS) throw new ApiError(422, "video_too_long", "La vidéo doit durer une heure maximum.");
+  return video.height;
+}
+
+async function extractVideoPages(file: string, layout: VideoLayout, dir: string, send: Send, signal: AbortSignal) {
   // Score de changement d'image toutes les 0,5 s ; une page = une suite d'images sans tourne, gardée si elle dure ≥ 1 s
   // (ce qui écarte les fondus). On en extrait l'image du milieu.
   send({ phase: "frames", detail: "Recherche des tournes de page", progress: 0 });
   const samples: { t: number; score: number }[] = [];
-  await run(["ffmpeg", "-hide_banner", "-nostats", "-i", file, "-an", "-vf", "fps=2,select='gte(scene,0)',metadata=print:file=-", "-f", "null", "-"], signal, (l) => {
+  await run(["ffmpeg", "-hide_banner", "-nostats", ...VIDEO_INPUT_OPTIONS, "-i", file, "-map", "0:V:0", "-an",
+    "-t", String(MAX_VIDEO_SECONDS + 1), "-vf", "fps=2,select='gte(scene,0)',metadata=print:file=-", "-f", "null", "-"], signal, (l) => {
     const t = l.match(/pts_time:([\d.]+)/);
     if (t) samples.push({ t: Number(t[1]), score: 0 });
     const s = l.match(/lavfi\.scene_score=([\d.]+)/);
     if (s && samples.length) samples[samples.length - 1].score = Number(s[1]);
   });
+  if ((samples.at(-1)?.t ?? 0) > MAX_VIDEO_SECONDS) {
+    throw new ApiError(422, "video_too_long", "La vidéo doit durer une heure maximum.");
+  }
   const segments: number[][] = [[]];
   for (const s of samples) {
     if (s.score > PAGE_TURN) segments.push([]);
     segments[segments.length - 1].push(s.t);
   }
   const times = segments.filter((s) => s.length >= 2).map((s) => s[Math.floor(s.length / 2)]);
-  if (!times.length) throw new Error("Aucune page fixe trouvée dans la vidéo.");
+  if (!times.length) throw new ApiError(422, "no_video_pages", "Aucune page fixe trouvée dans la vidéo.");
   // ponytail: une vidéo à défilement continu n'a pas de page fixe ; il faudrait recoller les bandes
-  if (times.length > 300) throw new Error("Trop de changements d'image : la partition défile sans doute en continu, ce qui n'est pas géré.");
+  if (times.length > 300) throw new ApiError(422, "too_many_video_pages", "Trop de changements d’image. Choisissez une vidéo qui affiche des pages fixes.");
 
   const pngs: string[] = [];
   for (const [i, t] of times.entries()) {
     // Bandes noires retirées ; une zone utile plus large que haute = deux pages côte à côte, coupées en deux.
     let crop = "";
-    await run(["ffmpeg", "-hide_banner", "-ss", String(t), "-i", file, "-frames:v", "1", "-vf", "cropdetect=limit=0.2:round=2:reset=1", "-f", "null", "-"], signal, (l) => {
+    await run(["ffmpeg", "-hide_banner", "-ss", String(t), ...VIDEO_INPUT_OPTIONS, "-i", file, "-map", "0:V:0", "-frames:v", "1", "-vf", "cropdetect=limit=0.2:round=2:skip=0", "-f", "null", "-"], signal, (l) => {
       crop = l.match(/crop=\d+:\d+:\d+:\d+/)?.[0] ?? crop;
     });
     const [w, h] = crop.slice(5).split(":").map(Number);
-    const halves = w > h ? ["crop=iw/2:ih:0:0", "crop=iw/2:ih:iw/2:0"] : [""];
+    if (!w || !h) crop = "";
+    const split = layout === "double" || (layout === "auto" && w > h);
+    const halves = split ? ["crop=iw/2:ih:0:0", "crop=iw/2:ih:iw/2:0"] : [""];
     for (const half of halves) {
       const png = join(dir, `page-${String(pngs.length + 1).padStart(3, "0")}.png`);
       // Chaque page ramenée à la hauteur d'un A4 scanné à 300 dpi (3508 px) : c'est l'échelle attendue par Audiveris,
       // qui refuse des portées trop serrées (une vidéo 1080p de conducteur fait ~4 px entre deux lignes).
       // 300 dpi déclarés dans le PNG, sinon img2pdf met 96 dpi et Audiveris agrandit encore ×3, au-delà de sa limite de 20 Mpx.
       const vf = [crop, half, "scale=-2:3508:flags=lanczos"].filter(Boolean).join(",");
-      await run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", String(t), "-i", file, "-frames:v", "1", "-vf", vf, "-dpi", "300", png], signal);
+      await run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", String(t), ...VIDEO_INPUT_OPTIONS, "-i", file, "-map", "0:V:0", "-frames:v", "1", "-vf", vf, "-dpi", "300", png], signal);
       pngs.push(png);
     }
     send({ phase: "frames", detail: `${pngs.length} page${pngs.length > 1 ? "s" : ""} extraite${pngs.length > 1 ? "s" : ""}`, progress: (i + 1) / times.length });
   }
   const pdf = join(dir, "score.pdf");
   await run(["img2pdf", ...pngs, "-o", pdf], signal);
-  await rm(file);
-  return { pdf, title, height };
+  return pdf;
 }
 
 function youtube(raw: string) {
   try {
     const u = new URL(raw);
-    // Limité à YouTube : yt-dlp sait télécharger n'importe quelle URL, ce qui ferait du serveur un proxy ouvert.
-    if (u.protocol === "https:" && /(^|\.)(youtube\.com|youtu\.be)$/.test(u.hostname)) return u.href;
+    if (u.protocol !== "https:" || u.port || u.username || u.password) return;
+    const [type, segment] = u.pathname.split("/").filter(Boolean);
+    let id: string | null | undefined;
+    if (u.hostname === "youtu.be" || u.hostname === "www.youtu.be") id = type;
+    else if (/(^|\.)youtube\.com$/.test(u.hostname)) {
+      if (type === "watch") id = u.searchParams.get("v");
+      else if (["shorts", "live", "embed", "v"].includes(type)) id = segment;
+    }
+    // Seule l'URL canonique d'une vidéo est transmise au téléchargeur.
+    if (id && /^[\w-]{11}$/.test(id)) return `https://www.youtube.com/watch?v=${id}`;
   } catch {}
 }
 
@@ -281,47 +335,63 @@ async function readSubmission(req: Request, allowVideo: boolean, allowPush: bool
   const rawName = form.get("name");
   const name = typeof rawName === "string" ? rawName.trim().slice(0, 256) : "";
   const videoUrl = form.get("url");
+  const uploadedVideo = form.get("video");
+  const layout = form.get("layout") ?? "auto";
   const subscription = allowPush ? readSubscription(form.get("pushSubscription")) : undefined;
   if (rawMode !== "gray" && rawMode !== "bw") throw new ApiError(400, "invalid_mode", "Le mode doit être gray ou bw.");
+  if (layout !== "auto" && layout !== "single" && layout !== "double") {
+    throw new ApiError(400, "invalid_layout", "La disposition vidéo doit être auto, single ou double.");
+  }
   let source: JobSource;
   let files: File[];
-  if (allowVideo && videoUrl !== null && !pdf && photos.length === 0) {
+  if (allowVideo && videoUrl !== null && uploadedVideo === null && pdf === null && photos.length === 0) {
     const url = typeof videoUrl === "string" && youtube(videoUrl);
     if (!url) throw new ApiError(400, "invalid_url", "Lien YouTube attendu.");
-    source = { kind: "video", name, url, files: 0 };
+    source = { kind: "video", name, url, layout, files: 0 };
     files = [];
-  } else if (pdf instanceof File && photos.length === 0 && form.getAll("pdf").length === 1 && videoUrl === null) {
+  } else if (allowVideo && uploadedVideo instanceof File && form.getAll("video").length === 1 &&
+      videoUrl === null && pdf === null && photos.length === 0) {
+    if (!uploadedVideo.size) throw new ApiError(400, "empty_video", "Le fichier vidéo est vide.");
+    if (uploadedVideo.size > MAX_VIDEO_BYTES) throw new ApiError(413, "video_too_large", "Le fichier vidéo est limité à 100 Mo.");
+    source = { kind: "video_file", name: name || uploadedVideo.name.replace(/\.[^.]+$/, "").slice(0, 256), layout, files: 1 };
+    files = [uploadedVideo];
+  } else if (pdf instanceof File && photos.length === 0 && form.getAll("pdf").length === 1 && videoUrl === null && uploadedVideo === null) {
     if ((await pdf.slice(0, 5).text()) !== "%PDF-") throw new ApiError(400, "invalid_pdf", "Le fichier envoyé n’est pas un PDF.");
     source = { kind: "pdf", name: name || pdf.name.replace(/\.pdf$/i, "").slice(0, 256), files: 1 };
     files = [pdf];
-  } else if (!pdf && videoUrl === null && photos.length && photos.length <= MAX_PHOTOS &&
+  } else if (!pdf && videoUrl === null && uploadedVideo === null && photos.length && photos.length <= MAX_PHOTOS &&
       photos.every(photo => photo instanceof File)) {
     files = photos as File[];
     if (files.some(photo => photo.size > MAX_PHOTO_BYTES)) throw new ApiError(413, "photo_too_large", "Chaque photo est limitée à 12 Mio.");
     if (files.some(photo => !photo.size)) throw new ApiError(400, "empty_photo", "Une des photos est vide.");
     source = { kind: "photos", name: name || files[0].name.replace(/\.[^.]+$/, "").slice(0, 256), mode: rawMode, files: files.length };
   } else {
-    throw new ApiError(400, "invalid_files", `Envoyez un PDF ou de 1 à ${MAX_PHOTOS} photos.`);
+    const sources = allowVideo ? ", un fichier vidéo ou un lien YouTube" : "";
+    throw new ApiError(400, "invalid_files", `Envoyez un PDF, de 1 à ${MAX_PHOTOS} photos${sources}.`);
   }
   return { source, files, subscription };
 }
 
-async function convertVideo(url: string, dir: string, send: Send, signal: AbortSignal) {
-  const { pdf, title, height } = await video(url, dir, send, signal);
-  const lowRes = height && height < MIN_HEIGHT ? `Vidéo en ${height}p seulement : le résultat est sans doute très approximatif.` : "";
+async function convertVideo(source: JobSource, inputDir: string, dir: string, send: Send, signal: AbortSignal) {
+  const { file, title } = source.kind === "video_file"
+    ? { file: join(inputDir, VIDEO_INPUT), title: "Vidéo" }
+    : await downloadVideo(source.url!, dir, send, signal);
+  const height = await probeVideo(file, signal);
+  const pdf = await extractVideoPages(file, source.layout ?? "auto", dir, send, signal);
+  const lowRes = height < MIN_HEIGHT ? `Vidéo en ${height}p : le résultat peut être approximatif.` : "";
   const result = await omr(pdf, dir, send, signal).catch(e => {
-    if (height && height < MIN_HEIGHT && !signal.aborted)
-      throw new ApiError(422, "no_score", `Aucune page lisible : la vidéo n'existe qu'en ${height}p. Il faut au moins du ${MIN_HEIGHT}p.`);
+    if (height < MIN_HEIGHT && !signal.aborted && e instanceof Error && e.message.includes("n'a trouvé de musique lisible"))
+      throw new ApiError(422, "no_score", `Aucune page lisible dans cette vidéo en ${height}p. Essayez une vidéo plus nette, idéalement en ${MIN_HEIGHT}p ou plus.`);
     throw e;
   });
-  return { name: title, ...result, warning: [lowRes, result.warning].filter(Boolean).join(" ") || undefined };
+  return { ...result, name: source.name || title, warning: [lowRes, result.warning].filter(Boolean).join(" ") || undefined };
 }
 
 async function convertSource(source: JobSource, inputDir: string, dir: string, send: Send, signal: AbortSignal) {
   try {
-    if (source.kind === "video") {
-      const result = await convertVideo(source.url!, dir, send, signal);
-      return { ...result, name: outputName(source.name || result.name) };
+    if (source.kind === "video" || source.kind === "video_file") {
+      const result = await convertVideo(source, inputDir, dir, send, signal);
+      return { ...result, name: outputName(result.name) };
     }
     const input = join(dir, "score.pdf");
     let warning = "";
@@ -432,6 +502,7 @@ Bun.serve({
   idleTimeout: 0, // l'OMR d'un conducteur dépasse largement le timeout par défaut
   routes: {
     "/": new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } }),
+    "/favicon.svg": new Response(favicon, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } }),
     "/healthz": new Response("ok"),
     "/api/v1/convert": {
       POST: convertApi,
@@ -479,17 +550,8 @@ Bun.serve({
         }
         const url = youtube(String(form.get("url") ?? ""));
         if (!url) return new Response("Lien YouTube attendu (https://www.youtube.com/… ou https://youtu.be/…).", { status: 400 });
-        return stream(req.signal, clientIP(req, server), "video", async (dir, send, signal) => {
-          const { pdf, title, height } = await video(url, dir, send, signal);
-          const lowRes = height && height < MIN_HEIGHT ? `Vidéo en ${height}p seulement : le résultat est sans doute très approximatif.` : "";
-          const result = await omr(pdf, dir, send, signal).catch((e) => {
-            // En dessous de 1080p, les portées d'un conducteur ne font que 2-3 px d'écart : illisibles, quel que soit le traitement.
-            if (height && height < MIN_HEIGHT && !signal.aborted)
-              throw Object.assign(new Error(`Aucune page lisible : la vidéo n'existe qu'en ${height}p, trop peu net pour les portées serrées d'un conducteur. Il faut au moins du ${MIN_HEIGHT}p.`), { log: e.log });
-            throw e;
-          });
-          return { name: title, ...result, warning: [lowRes, result.warning].filter(Boolean).join(" ") || undefined };
-        });
+        return stream(req.signal, clientIP(req, server), "video", (dir, send, signal) =>
+          convertVideo({ kind: "video", name: "", url, files: 0 }, dir, dir, send, signal));
       },
     },
   },

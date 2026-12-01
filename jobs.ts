@@ -9,7 +9,16 @@ export class ApiError extends Error {
 }
 
 export type Progress = { phase: string; detail?: string; progress?: number };
-export type JobSource = { kind: "pdf" | "photos" | "video"; name: string; mode?: string; url?: string; files: number };
+export type VideoLayout = "auto" | "single" | "double";
+export type JobSource = {
+  kind: "pdf" | "photos" | "video" | "video_file";
+  name: string;
+  mode?: string;
+  url?: string;
+  layout?: VideoLayout;
+  files: number;
+};
+export const VIDEO_INPUT = "video-upload";
 export type PushSubscription = { endpoint: string; keys: { p256dh: string; auth: string } };
 type Job = {
   id: string;
@@ -176,7 +185,8 @@ export class JobQueue {
       const input = join(staging, "input");
       await mkdir(input, { mode: 0o700 });
       for (const [index, file] of files.entries()) {
-        const path = join(input, source.kind === "pdf" ? "score.pdf" : `photo-${index + 1}`);
+        const name = source.kind === "pdf" ? "score.pdf" : source.kind === "video_file" ? VIDEO_INPUT : `photo-${index + 1}`;
+        const path = join(input, name);
         await Bun.write(path, file);
         const handle = await open(path, "r+");
         try { await handle.sync(); } finally { await handle.close(); }

@@ -5,7 +5,7 @@ FROM --platform=$BUILDPLATFORM oven/bun:1 AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --production --frozen-lockfile
-COPY server.ts jobs.ts push.ts index.html ./
+COPY server.ts jobs.ts push.ts index.html favicon.svg ./
 RUN bun build server.ts --compile --minify --sourcemap=none --target=bun-linux-x64 --outfile museocr
 
 FROM ubuntu:24.04
