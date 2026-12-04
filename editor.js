@@ -97,6 +97,8 @@ function refreshControls() {
   $("score-title").value = title();
   $("undo").disabled = history.length === 0;
   $("notation").hidden = kind !== "musicxml";
+  $("export-soundslice").hidden = kind !== "musicxml";
+  $("native-format").hidden = kind !== "musescore";
   $("format").textContent = kind === "musicxml" ? "Format de sortie : MusicXML (.musicxml)."
     : archive ? "Format de sortie : MuseScore (.mscz). Modifiez le titre ou la source MSCX."
       : "Format de sortie : MuseScore (.mscx). Modifiez le titre ou la source XML.";
@@ -289,7 +291,7 @@ $("undo").onclick = () => {
   if (kind === "musicxml") void preview();
 };
 
-$("save-score").onclick = () => {
+function saveScore(destination) {
   try {
     requireAppliedSource();
     const compressed = kind === "musescore" && archive;
@@ -302,9 +304,20 @@ $("save-score").onclick = () => {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 15000);
     savedXml = editedXml;
-    message("Partition enregistrée.");
+    if (destination) {
+      const external = document.createElement("a");
+      external.href = destination;
+      external.target = "_blank";
+      external.rel = "noopener noreferrer";
+      external.click();
+      message("Importez le fichier téléchargé dans votre bibliothèque.");
+    } else message("Partition enregistrée.");
   } catch (error) { message(error.message, true); }
-};
+}
+
+$("save-score").onclick = () => saveScore();
+$("export-flat").onclick = () => saveScore("https://flat.io/my-library");
+$("export-soundslice").onclick = () => saveScore("https://www.soundslice.com/");
 
 $("score-file").onchange = async event => {
   const file = event.target.files[0];

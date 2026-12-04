@@ -298,7 +298,8 @@ function stream(requestSignal: AbortSignal, ip: string, kind: JobSource["kind"],
 function apiHeaders(req: Request) {
   const headers = new Headers({ "Cache-Control": "no-store", "Vary": "Origin" });
   const origin = req.headers.get("origin");
-  if (origin && BIBI_ORIGINS.has(origin)) headers.set("Access-Control-Allow-Origin", origin);
+  const flatResult = origin === "https://flat.io" && /^\/api\/v1\/jobs\/[0-9a-f-]{36}\/result$/.test(new URL(req.url).pathname);
+  if (origin && (BIBI_ORIGINS.has(origin) || flatResult)) headers.set("Access-Control-Allow-Origin", origin);
   return headers;
 }
 

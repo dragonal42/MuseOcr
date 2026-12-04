@@ -445,9 +445,17 @@ function finish(e, items) {
     r.className = "result ok";
     r.innerHTML = `<strong tabindex="-1">Partition prête</strong><span class="filename"></span><span class="warn"></span>
       <div class="actions"><a class="btn" download>Télécharger le MusicXML (.mxl)</a>
-      <a class="btn ghost" href="/editor?job=${current.id}">Modifier la partition</a></div>`;
+      <a class="btn ghost" href="/editor?job=${current.id}">Modifier la partition</a>
+      <a class="btn ghost" data-flat target="_blank" rel="noopener noreferrer">Ouvrir dans Flat</a>
+      <a class="btn ghost" data-soundslice href="https://www.soundslice.com/" target="_blank" rel="noopener noreferrer">Préparer pour Soundslice</a></div>
+      <p class="hint">Flat importe ce résultat depuis MuseOCR. Pour Soundslice, sélectionnez le fichier téléchargé dans votre bibliothèque.</p>`;
     const a = r.querySelector("[download]");
     a.href = `${JOBS_URL}/${current.id}/result`; a.download = e.filename;
+    const flat = new URL("https://flat.io/score/import-url");
+    flat.searchParams.set("url", a.href);
+    flat.searchParams.set("title", e.filename.replace(/\.mxl$/i, ""));
+    r.querySelector("[data-flat]").href = flat.href;
+    r.querySelector("[data-soundslice]").onclick = () => a.click();
     r.querySelector(".filename").textContent = e.filename;
     const w = r.querySelector(".warn");
     w.hidden = !e.warning; w.textContent = e.warning || "";

@@ -235,7 +235,15 @@ L’[éditeur MuseOCR](https://museocr.billiar.info/editor) ouvre directement le
 - Pour un fichier MusicXML, l’éditeur affiche la partition et permet de modifier le titre ou la hauteur des notes par partie et mesure. La rubrique **Source XML** permet d’appliquer d’autres corrections. **Enregistrer** télécharge un nouveau fichier `.musicxml`.
 - Pour un fichier MuseScore, l’éditeur permet de modifier le titre et la source MSCX de la partition principale. Si vous avez ouvert un fichier `.mscz`, l’enregistrement conserve le format compressé, les parties séparées et les autres éléments de l’archive.
 
-Pour une gravure entièrement graphique, [Flat accepte le MusicXML et le MSCZ](https://help.flat.io/en/music-notation-software/import/) et [exporte en MusicXML](https://help.flat.io/en/music-notation-software/print-export/). [Soundslice importe le MusicXML](https://www.soundslice.com/help/en/creating/importing/63/musicxml/) et [réserve l’export aux offres payantes](https://www.soundslice.com/help/en/creating/slice-manager/161/exporting/).
+### Ouvrir un autre éditeur
+
+- **Ouvrir dans Flat**, depuis un résultat de conversion, ouvre l’[import direct Flat](https://flat.io/developers/docs/import/) et lui transmet l’adresse du MXL.
+- **Préparer pour Soundslice** télécharge le MusicXML et ouvre Soundslice dans un nouvel onglet. Dans votre bibliothèque, suivez [la procédure d’import par fichier](https://www.soundslice.com/help/en/creating/importing/71/importing/). L’export MusicXML depuis Soundslice est réservé aux [offres payantes](https://www.soundslice.com/help/en/creating/slice-manager/161/exporting/).
+- Depuis l’éditeur MuseOCR, les deux boutons **Préparer pour** téléchargent la version éditée. Pour Flat, ouvrez votre bibliothèque et [importez le MusicXML ou le MSCZ](https://help.flat.io/en/music-notation-software/import/). Soundslice prend en charge les partitions MusicXML.
+
+### Éditeurs graphiques open source à auto-héberger
+
+[Smoosic](https://github.com/Smoosic/Smoosic) est un éditeur de notation dans le navigateur, sous licence MIT. Il importe et exporte le MusicXML. [MuseScore Online](https://github.com/rayfoolshs/musescore-online) est un portage web expérimental de MuseScore Studio sous GPLv3. Il annonce l’ouverture du MSCZ et l’export MusicXML côté navigateur.
 
 ### Importer une vidéo de partition
 
