@@ -5,8 +5,13 @@ FROM --platform=$BUILDPLATFORM oven/bun:1 AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --production --frozen-lockfile
-COPY server.ts jobs.ts push.ts score-options.ts score-archive.js index.html editor.html editor.js favicon.svg ./
+COPY server.ts jobs.ts push.ts score-options.ts score-archive.js index.html editor.html editor.js musescore.html musescore.js favicon.svg ./
 RUN bun build server.ts --compile --minify --sourcemap=none --target=bun-linux-x64 --outfile museocr
+
+FROM ubuntu:24.04 AS musescore-web
+ADD --checksum=sha256:c4de6fb7adaaca819f3dff1f9efef0abeb02332dad82ce2cd5b0d2c44800760e https://codeload.github.com/rayfoolshs/musescore-online/tar.gz/033f85191edb7973767b3922b6d92896836656d1 /tmp/musescore-online.tar.gz
+RUN mkdir /musescore-online && tar -xzf /tmp/musescore-online.tar.gz -C /musescore-online --strip-components=1
+ADD --checksum=sha256:73e75f61f0dfce4fd83ad1f3f45d1d6f9ea8cdfd21a92d7a9216d47e5b3bbb88 https://raw.githubusercontent.com/rayfoolshs/musescore-online/f97d324e19e7a41229a2fa1743fdf050007d3ec3/LICENSE.txt /musescore-online/LICENSE.txt
 
 FROM ubuntu:24.04
 ARG AUDIVERIS_VERSION=5.11.0
@@ -33,6 +38,7 @@ COPY requirements-scan.txt ./
 RUN python3 -m venv /opt/museocr-scan && /opt/museocr-scan/bin/pip install --no-cache-dir -r requirements-scan.txt
 COPY scan.py ./
 COPY --from=build /app/museocr /app/score-archive.js ./
+COPY --from=musescore-web /musescore-online ./musescore-online
 ENV AUDIVERIS=/opt/audiveris/bin/Audiveris PORT=3000 SCAN_PYTHON=/opt/museocr-scan/bin/python MUSEOCR_DATA_DIR=/data
 EXPOSE 3000
 CMD ["./museocr"]

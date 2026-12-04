@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MuseOCR · MuseScore Online</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  :root { color-scheme: light; color: #252b27; background: #f5f5ef; font: 16px/1.5 system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; }
+  header { padding: 10px 16px; background: #fffefa; border-bottom: 1px solid #d4dbcf; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  h1 { margin: 0; font-size: 1.15rem; }
+  small { font-size: .75rem; font-weight: normal; color: #535f55; }
+  a { color: #365847; }
+  button { font: 650 .9rem/1.5 system-ui, sans-serif; padding: 5px 10px; background: #365847; color: white; border: 0; border-radius: 6px; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  :focus-visible { outline: 3px solid #947135; outline-offset: 3px; }
+  #status { font-size: .88rem; margin: 6px 0 0; color: #535f55; overflow-wrap: anywhere; }
+  #status[data-error] { color: #962e2e; }
+  iframe { flex: 1 1 auto; width: 100%; min-height: 60dvh; border: 0; }
+  [hidden] { display: none !important; }
+</style>
+<script type="module" src="/musescore.js"></script>
+</head>
+<body>
+<header>
+  <div class="actions">
+    <h1>MuseScore Online <small>Bêta</small></h1>
+    <button id="open-score" disabled>Ouvrir un fichier</button>
+    <button id="save-score" disabled>Enregistrer en MSCZ</button>
+    <a id="open-light-editor" href="/editor">Éditeur léger</a>
+    <a href="/">Retour à MuseOCR</a>
+    <a href="https://github.com/rayfoolshs/musescore-online/releases/tag/web-build-import" rel="noopener noreferrer" target="_blank">Code source</a>
+  </div>
+  <p id="status" role="status">Chargement de MuseScore Online. Le premier démarrage peut prendre un moment.</p>
+  <input id="score-file" type="file" accept=".mscz,.mscx,.musicxml,.xml,.mxl" hidden>
+</header>
+<iframe id="musescore" title="Éditeur graphique MuseScore Online" src="/musescore-assets/viewer.html" allow="autoplay"></iframe>
+</body>
+</html>

@@ -101,7 +101,7 @@
   <section class="card" id="pick" aria-labelledby="pick-title">
     <h1 id="pick-title">Scanner une partition</h1>
     <p class="intro">Créez un fichier MusicXML à partir d’un PDF, de photos ou d’une vidéo.</p>
-    <p><a class="btn ghost" href="/editor">Ouvrir l’éditeur de partitions</a></p>
+    <p><a class="btn ghost" href="/musescore">Ouvrir MuseScore Online</a></p>
     <details class="score-options" id="score-options">
       <summary>Options de conversion</summary>
       <fieldset>
@@ -445,7 +445,7 @@ function finish(e, items) {
     r.className = "result ok";
     r.innerHTML = `<strong tabindex="-1">Partition prête</strong><span class="filename"></span><span class="warn"></span>
       <div class="actions"><a class="btn" download>Télécharger le MusicXML (.mxl)</a>
-      <a class="btn ghost" href="/editor?job=${current.id}">Modifier la partition</a>
+      <a class="btn ghost" href="/musescore?job=${current.id}">Modifier dans MuseScore Online</a>
       <a class="btn ghost" data-flat target="_blank" rel="noopener noreferrer">Ouvrir dans Flat</a>
       <a class="btn ghost" data-soundslice href="https://www.soundslice.com/" target="_blank" rel="noopener noreferrer">Préparer pour Soundslice</a></div>
       <p class="hint">Flat importe ce résultat depuis MuseOCR. Pour Soundslice, sélectionnez le fichier téléchargé dans votre bibliothèque.</p>`;

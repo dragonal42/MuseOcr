@@ -7,6 +7,8 @@ import page from "./index.html" with { type: "text" };
 import favicon from "./favicon.svg" with { type: "text" };
 import editorPage from "./editor.html" with { type: "text" };
 import editorScript from "./editor.js" with { type: "text" };
+import musescorePage from "./musescore.html" with { type: "text" };
+import musescoreScript from "./musescore.js" with { type: "text" };
 import fflateScript from "./node_modules/fflate/esm/browser.js" with { type: "text" };
 import fflateLicense from "./node_modules/fflate/LICENSE" with { type: "text" };
 import previewScript from "./node_modules/opensheetmusicdisplay/build/opensheetmusicdisplay.min.js" with { type: "text" };
@@ -29,6 +31,7 @@ const MAX_PHOTOS = 6;
 const MAX_PHOTO_BYTES = 12 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 100_000_000;
 const MAX_VIDEO_SECONDS = 3600;
+const MUSESCORE_WEB_DIR = process.env.MUSESCORE_WEB_DIR || "./musescore-online";
 const VIDEO_FORMATS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts";
 const VIDEO_INPUT_OPTIONS = ["-protocol_whitelist", "file", "-format_whitelist", VIDEO_FORMATS];
 const JOB_TIMEOUT = 10 * 60 * 1000;
@@ -515,6 +518,44 @@ function jsAsset(source: string) {
   return new Response(source, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" } });
 }
 
+const musescoreAssets = new Map([
+  ["viewer.html", "text/html; charset=utf-8"],
+  ["MuseScoreStudio.js", "text/javascript; charset=utf-8"],
+  ["MuseScoreStudio.wasm", "application/wasm"],
+  ["MuseAudio.js", "text/javascript; charset=utf-8"],
+  ["sound/FluidR3Mono_GM.sf3", "application/octet-stream"],
+  ["distr/config.js", "text/javascript; charset=utf-8"],
+  ["distr/qtloader.js", "text/javascript; charset=utf-8"],
+  ["distr/muimpl.js", "text/javascript; charset=utf-8"],
+  ["distr/muapi.js", "text/javascript; charset=utf-8"],
+  ["distr/audiodriver.js", "text/javascript; charset=utf-8"],
+  ["distr/audioworker.js", "text/javascript; charset=utf-8"],
+  ["distr/audio_worklet_processor.js", "text/javascript; charset=utf-8"],
+  ["LICENSE.txt", "text/plain; charset=utf-8"],
+]);
+
+async function serveMuseScore(req: Request) {
+  const path = new URL(req.url).pathname.slice("/musescore-assets/".length).split("/").filter(Boolean).join("/");
+  const type = musescoreAssets.get(path);
+  if (!type) return new Response("Fichier introuvable.", { status: 404 });
+  const file = Bun.file(join(MUSESCORE_WEB_DIR, path), { type });
+  if (!(await file.exists())) {
+    if (path === "viewer.html") {
+      return new Response('<!doctype html><meta charset="utf-8"><p data-musescore-unavailable>Fichiers de MuseScore Online indisponibles.</p>', {
+        status: 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+      });
+    }
+    return new Response("Fichier introuvable.", { status: 404 });
+  }
+  const headers = new Headers({ "content-type": type, "cache-control": path === "viewer.html" ? "no-cache" : "public, max-age=3600" });
+  if (path === "viewer.html") {
+    // Les liaisons JavaScript générées par Emscripten utilisent new Function.
+    headers.set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' data: blob:; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'");
+    headers.set("Referrer-Policy", "no-referrer");
+  }
+  return new Response(file, { headers });
+}
+
 Bun.serve({
   port: Number(process.env.PORT ?? 3000),
   maxRequestBodySize: 100 * 1024 * 1024,
@@ -522,6 +563,13 @@ Bun.serve({
   routes: {
     "/": new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } }),
     "/favicon.svg": new Response(favicon, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } }),
+    "/musescore": new Response(musescorePage, { headers: {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'",
+      "referrer-policy": "no-referrer",
+    } }),
+    "/musescore.js": jsAsset(musescoreScript),
+    "/musescore-assets/*": { GET: serveMuseScore },
     "/editor": new Response(editorPage, { headers: {
       "content-type": "text/html; charset=utf-8",
       "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'",

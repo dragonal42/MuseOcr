@@ -51,6 +51,7 @@ Pour modifier ces réglages sous Docker, déclarez-les sous `services.museocr.en
 | `AUDIVERIS` | `/opt/audiveris/bin/Audiveris` dans Docker | Chemin de l’exécutable Audiveris. Hors Docker, le chemin de repli est `/Applications/Audiveris.app/Contents/MacOS/Audiveris`. |
 | `SCAN_PYTHON` | `/opt/museocr-scan/bin/python` dans Docker, `python3` hors Docker | Exécutable Python utilisé pour redresser et nettoyer les photos. |
 | `SCAN_SCRIPT` | `/app/scan.py` | Chemin du script de préparation des photos. Indiquez le chemin local si vous lancez MuseOCR hors Docker. |
+| `MUSESCORE_WEB_DIR` | `./musescore-online` | Dossier des fichiers statiques de MuseScore Online. Docker le prépare dans `/app/musescore-online`. |
 | `PAGE_TURN` | `0.02` | Seuil de changement d’image utilisé par FFmpeg pour repérer une tourne de page dans une vidéo. Augmentez-le pour ignorer davantage de petits mouvements. |
 
 `AUDIVERIS_VERSION` est un argument de construction de l’image, fixé à `5.11.0` par défaut. Pour le modifier, passez-le sous `services.museocr.build.args` ou avec `docker compose build --build-arg AUDIVERIS_VERSION=...`. La version doit fournir le paquet Ubuntu x86-64 attendu dans le Dockerfile.
@@ -224,13 +225,17 @@ self.addEventListener("notificationclick", event => {
 1. Numérisez la partition papier en PDF, de préférence à 300 dpi. Depuis un téléphone, enregistrez le scan en PDF avant de le sélectionner.
 2. Dans **Options de conversion**, décochez les éléments à retirer si nécessaire, puis choisissez un PDF, des photos, un fichier vidéo ou un lien YouTube. Après réception, vous pouvez fermer la page et reprendre la demande dans **Mes conversions**.
 3. Cliquez sur **Télécharger le MusicXML (.mxl)**. Relisez le résultat, notamment les rythmes, les altérations, les liaisons et la transposition. Dans MuseScore, vous pouvez corriger la partition puis l’enregistrer en `.mscz`.
-4. Cliquez sur **Modifier la partition** pour ouvrir le résultat dans l’éditeur MuseOCR, puis enregistrez votre version. Depuis Bibi Trumpet, utilisez ensuite **Importer** pour ouvrir le fichier de votre choix.
+4. Cliquez sur **Modifier dans MuseScore Online** pour ouvrir le résultat dans l’éditeur graphique. Enregistrez la partition en MSCZ ou cliquez sur l’icône d’export de la barre d’outils et choisissez **MusicXML (.musicxml)**. Depuis Bibi Trumpet, utilisez ensuite **Importer** pour ouvrir le fichier de votre choix.
 
 L’import personnel est disponible pendant la séance. Pour mettre une même partition à disposition de plusieurs élèves, communiquez-leur le fichier à importer.
 
 ### Retoucher une partition dans le navigateur
 
-L’[éditeur MuseOCR](https://museocr.billiar.info/editor) ouvre directement les fichiers `.musicxml`, `.xml`, `.mxl`, `.mscx` et `.mscz`. Les fichiers importés sont lus dans le navigateur.
+[MuseScore Online bêta](https://museocr.billiar.info/musescore) est l’éditeur graphique principal. Ouvrez-y le résultat d’un scan ou choisissez un fichier `.musicxml`, `.xml`, `.mxl`, `.mscx` ou `.mscz`. L’édition et les exports s’exécutent dans le navigateur. Les fichiers de l’éditeur sont servis par MuseOCR. Prévoyez un premier chargement plus long, notamment sur téléphone.
+
+L’image Docker intègre une version figée du [portage web sous GPLv3](https://github.com/rayfoolshs/musescore-online/tree/033f85191edb7973767b3922b6d92896836656d1) et sa [licence](https://museocr.billiar.info/musescore-assets/LICENSE.txt). Le [code source correspondant et les correctifs de compilation](https://github.com/rayfoolshs/musescore-online/releases/tag/web-build-import) sont disponibles chez le mainteneur. Pour lancer MuseOCR hors Docker, extrayez les [fichiers statiques de cette version](https://github.com/rayfoolshs/musescore-online/archive/033f85191edb7973767b3922b6d92896836656d1.tar.gz) dans le dossier `musescore-online` ou indiquez son chemin dans `MUSESCORE_WEB_DIR`.
+
+Le lien **Éditeur léger** ouvre les outils de retouche existants. Les fichiers importés sont lus dans le navigateur.
 
 - Pour un fichier MusicXML, l’éditeur affiche la partition et permet de modifier le titre ou la hauteur des notes par partie et mesure. La rubrique **Source XML** permet d’appliquer d’autres corrections. **Enregistrer** télécharge un nouveau fichier `.musicxml`.
 - Pour un fichier MuseScore, l’éditeur permet de modifier le titre et la source MSCX de la partition principale. Si vous avez ouvert un fichier `.mscz`, l’enregistrement conserve le format compressé, les parties séparées et les autres éléments de l’archive.
@@ -240,10 +245,6 @@ L’[éditeur MuseOCR](https://museocr.billiar.info/editor) ouvre directement le
 - **Ouvrir dans Flat**, depuis un résultat de conversion, ouvre l’[import direct Flat](https://flat.io/developers/docs/import/) et lui transmet l’adresse du MXL.
 - **Préparer pour Soundslice** télécharge le MusicXML et ouvre Soundslice dans un nouvel onglet. Dans votre bibliothèque, suivez [la procédure d’import par fichier](https://www.soundslice.com/help/en/creating/importing/71/importing/). L’export MusicXML depuis Soundslice est réservé aux [offres payantes](https://www.soundslice.com/help/en/creating/slice-manager/161/exporting/).
 - Depuis l’éditeur MuseOCR, les deux boutons **Préparer pour** téléchargent la version éditée. Pour Flat, ouvrez votre bibliothèque et [importez le MusicXML ou le MSCZ](https://help.flat.io/en/music-notation-software/import/). Soundslice prend en charge les partitions MusicXML.
-
-### Éditeurs graphiques open source à auto-héberger
-
-[Smoosic](https://github.com/Smoosic/Smoosic) est un éditeur de notation dans le navigateur, sous licence MIT. Il importe et exporte le MusicXML. [MuseScore Online](https://github.com/rayfoolshs/musescore-online) est un portage web expérimental de MuseScore Studio sous GPLv3. Il annonce l’ouverture du MSCZ et l’export MusicXML côté navigateur.
 
 ### Importer une vidéo de partition
 
