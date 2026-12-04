@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, open, readFile, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { ScoreOption } from "./score-options";
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
@@ -16,6 +17,7 @@ export type JobSource = {
   mode?: string;
   url?: string;
   layout?: VideoLayout;
+  omit?: ScoreOption[];
   files: number;
 };
 export const VIDEO_INPUT = "video-upload";

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MuseOCR · Éditeur de partitions</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  :root { color-scheme: light; color: #252b27; background: #f5f5ef; font: 16px/1.5 system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { width: min(100% - 32px, 980px); margin: 32px auto; }
+  header, .actions, .fields { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+  header { align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  h1, h2, p { margin: 0 0 12px; }
+  h1 { font-size: clamp(1.45rem, 4vw, 2rem); margin: 0; }
+  h2 { font-size: 1.15rem; }
+  .card { background: #fffefa; border: 1px solid #d4dbcf; padding: clamp(14px, 3vw, 24px); border-radius: 16px; margin-bottom: 16px; }
+  .fields > label { display: grid; flex: 1 1 160px; min-width: 0; gap: 4px; }
+  .fields { margin-bottom: 12px; }
+  label, summary { font-weight: 650; }
+  summary { cursor: pointer; margin-bottom: 8px; }
+  input, select, textarea { min-width: 0; max-width: 100%; padding: 8px; border: 1px solid #9eaf9d; border-radius: 8px; background: white; color: inherit; font: inherit; }
+  .input { display: grid; gap: 5px; width: min(100%, 560px); }
+  button { border: 1px solid #365847; border-radius: 8px; background: white; color: #365847; font: 650 1rem/1.3 system-ui, sans-serif; padding: 9px 13px; cursor: pointer; }
+  button.primary { background: #365847; color: white; }
+  button:disabled { opacity: .6; cursor: default; }
+  :focus-visible { outline: 3px solid #947135; outline-offset: 3px; }
+  a { color: #365847; }
+  .hint, #format { color: #535f55; font-size: .9rem; }
+  #message { margin: 12px 0 0; overflow-wrap: anywhere; }
+  #message.error { color: #962e2e; }
+  #score { overflow: auto; margin-top: 12px; background: white; }
+  #source-xml { display: block; width: 100%; min-height: 16rem; resize: vertical; font: .9rem/1.45 ui-monospace, monospace; margin-bottom: 10px; }
+  [hidden] { display: none !important; }
+</style>
+<script defer src="/editor/preview.js"></script>
+<script type="module" src="/editor.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Éditeur de partitions</h1>
+    <a href="/">Retour à MuseOCR</a>
+  </header>
+  <section class="card" aria-label="Ouvrir une partition">
+    <label class="input">Importer une partition
+      <input id="score-file" type="file" accept=".musicxml,.xml,.mxl,.mscx,.mscz">
+    </label>
+    <p id="message" role="status">Formats acceptés : MusicXML, MXL et MuseScore.</p>
+  </section>
+  <div id="editing" hidden>
+    <section class="card" aria-label="Titre et export">
+      <p id="format"></p>
+      <form class="fields" id="title-form">
+        <label>Titre <input id="score-title" maxlength="300"></label>
+        <button type="submit">Modifier le titre</button>
+      </form>
+      <div class="actions">
+        <button class="primary" type="button" id="save-score">Enregistrer</button>
+        <button type="button" id="undo" disabled>Annuler la dernière modification</button>
+      </div>
+    </section>
+    <section class="card" id="notation" hidden>
+      <h2>Partition MusicXML</h2>
+      <div class="fields">
+        <label>Partie <select id="part" aria-label="Partie"></select></label>
+        <label>Mesure <select id="measure" aria-label="Mesure"></select></label>
+        <label>Note dans la mesure <select id="note" aria-label="Note dans la mesure"></select></label>
+      </div>
+      <form class="fields" id="pitch-form" hidden>
+        <label>Hauteur <select id="step" aria-label="Hauteur">
+          <option value="C">Do</option><option value="D">Ré</option><option value="E">Mi</option>
+          <option value="F">Fa</option><option value="G">Sol</option><option value="A">La</option><option value="B">Si</option>
+        </select></label>
+        <label>Altération en demi-tons <input id="alter" type="number" step="any" required></label>
+        <label>Octave <input id="octave" type="number" min="0" max="9" required></label>
+        <button type="submit">Modifier la note</button>
+      </form>
+      <button type="button" id="refresh-preview">Afficher la partition</button>
+      <p class="hint" id="preview-message" role="status"></p>
+      <div id="score" aria-label="Aperçu de la partition"></div>
+    </section>
+    <section class="card">
+      <details id="xml-panel">
+        <summary>Source XML</summary>
+        <label for="source-xml">Contenu de la partition</label>
+        <textarea id="source-xml" spellcheck="false" wrap="off"></textarea>
+        <button type="button" id="apply-xml">Appliquer le XML</button>
+      </details>
+    </section>
+  </div>
+  <p class="hint">Pour une édition graphique complète, ouvrez le fichier dans <a href="https://flat.io/" target="_blank" rel="noopener noreferrer">Flat</a> ou importez le MusicXML dans <a href="https://www.soundslice.com/notation-editor/" target="_blank" rel="noopener noreferrer">Soundslice</a>.</p>
+</main>
+</body>
+</html>

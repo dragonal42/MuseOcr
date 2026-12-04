@@ -40,6 +40,10 @@
   form.url { display: flex; flex-direction: column; gap: 12px; }
   .video-file { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
   #video-layout { margin: 6px 0 16px; }
+  .score-options { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+  .score-options summary { cursor: pointer; font-weight: 650; }
+  .score-options fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; padding: 0; border: 0; margin: 12px 0 0; }
+  .score-options input { accent-color: var(--accent); }
   label { font-weight: 600; }
   input[type=url], input[type=file], select { width: 100%; font: inherit; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); }
   input[type=url]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -96,7 +100,22 @@
 
   <section class="card" id="pick" aria-labelledby="pick-title">
     <h1 id="pick-title">Scanner une partition</h1>
-    <p class="intro">Créez un fichier MusicXML à importer dans Bibi Trumpet ou à corriger dans MuseScore.</p>
+    <p class="intro">Créez un fichier MusicXML à partir d’un PDF, de photos ou d’une vidéo.</p>
+    <p><a class="btn ghost" href="/editor">Ouvrir l’éditeur de partitions</a></p>
+    <details class="score-options" id="score-options">
+      <summary>Options de conversion</summary>
+      <fieldset>
+        <legend class="hint">Éléments à conserver dans le MusicXML</legend>
+        <label><input type="checkbox" value="texts" checked> Textes et repères</label>
+        <label><input type="checkbox" value="lyrics" checked> Paroles</label>
+        <label><input type="checkbox" value="accents" checked> Accents musicaux</label>
+        <label><input type="checkbox" value="slurs" checked> Liaisons d’expression</label>
+        <label><input type="checkbox" value="ties" checked> Liaisons de prolongation</label>
+        <label><input type="checkbox" value="dynamics" checked> Nuances</label>
+        <label><input type="checkbox" value="ornaments" checked> Ornements</label>
+        <label><input type="checkbox" value="chords" checked> Symboles d’accord</label>
+      </fieldset>
+    </details>
     <div class="tabs" role="tablist" aria-label="Source de la partition">
       <button id="tab-pdf" type="button" role="tab" aria-selected="true" aria-controls="panel-pdf" data-tab="pdf">Fichier PDF</button>
       <button id="tab-photos" type="button" role="tab" aria-selected="false" aria-controls="panel-photos" data-tab="photos" tabindex="-1">Photos</button>
@@ -161,7 +180,6 @@
 
 <script>
 const $ = (s) => document.querySelector(s);
-const BIBI_URL = "https://billiar.info/jeux/bibitrumpet/";
 const JOBS_URL = "/api/v1/jobs";
 const STORAGE = "museocr-jobs-v1";
 const BASE = [["upload", "Envoi des fichiers"], ["queued", "Fichiers reçus"], ["prepare", "Préparation des pages"]];
@@ -339,6 +357,7 @@ function openJob(job) {
 }
 
 function start(kind, label, body) {
+  for (const option of $("#score-options").querySelectorAll("input:not(:checked)")) body.append("omit", option.value);
   const job = { id: crypto.randomUUID(), kind, label, at: Date.now(), status: "sending" };
   history.unshift(job);
   saveHistory();
@@ -426,8 +445,7 @@ function finish(e, items) {
     r.className = "result ok";
     r.innerHTML = `<strong tabindex="-1">Partition prête</strong><span class="filename"></span><span class="warn"></span>
       <div class="actions"><a class="btn" download>Télécharger le MusicXML (.mxl)</a>
-      <a class="btn ghost" href="${BIBI_URL}?museocrJob=${current.id}" target="_blank" rel="noopener">Ouvrir Bibi Trumpet</a></div>
-      <p class="hint">Vous pouvez aussi télécharger le MusicXML pour le relire et le corriger dans MuseScore.</p>`;
+      <a class="btn ghost" href="/editor?job=${current.id}">Modifier la partition</a></div>`;
     const a = r.querySelector("[download]");
     a.href = `${JOBS_URL}/${current.id}/result`; a.download = e.filename;
     r.querySelector(".filename").textContent = e.filename;

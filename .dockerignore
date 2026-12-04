@@ -5,6 +5,10 @@
 !package.json
 !bun.lock
 !index.html
+!editor.html
+!editor.js
+!score-options.ts
+!score-archive.js
 !favicon.svg
 !scan.py
 !requirements-scan.txt

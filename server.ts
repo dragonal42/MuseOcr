@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import page from "./index.html" with { type: "text" };
 import favicon from "./favicon.svg" with { type: "text" };
+import editorPage from "./editor.html" with { type: "text" };
+import editorScript from "./editor.js" with { type: "text" };
+import fflateScript from "./node_modules/fflate/esm/browser.js" with { type: "text" };
+import fflateLicense from "./node_modules/fflate/LICENSE" with { type: "text" };
+import previewScript from "./node_modules/opensheetmusicdisplay/build/opensheetmusicdisplay.min.js" with { type: "text" };
+import previewLicense from "./node_modules/opensheetmusicdisplay/build/opensheetmusicdisplay.min.js.LICENSE.txt" with { type: "text" };
 import { ApiError, JobQueue, VIDEO_INPUT, type JobSource, type Progress, type VideoLayout } from "./jobs";
+import { filterScore, scoreOptions, type ScoreOption } from "./score-options";
 import { notify, pushPublicKey, readSubscription } from "./push";
 
 const AUDIVERIS = process.env.AUDIVERIS ?? "/Applications/Audiveris.app/Contents/MacOS/Audiveris";
@@ -337,6 +344,10 @@ async function readSubmission(req: Request, allowVideo: boolean, allowPush: bool
   const videoUrl = form.get("url");
   const uploadedVideo = form.get("video");
   const layout = form.get("layout") ?? "auto";
+  const omit = [...new Set(form.getAll("omit"))];
+  if (omit.some(option => typeof option !== "string" || !Object.hasOwn(scoreOptions, option))) {
+    throw new ApiError(400, "invalid_score_option", "Une des options de conversion est inconnue.");
+  }
   const subscription = allowPush ? readSubscription(form.get("pushSubscription")) : undefined;
   if (rawMode !== "gray" && rawMode !== "bw") throw new ApiError(400, "invalid_mode", "Le mode doit être gray ou bw.");
   if (layout !== "auto" && layout !== "single" && layout !== "double") {
@@ -369,6 +380,7 @@ async function readSubmission(req: Request, allowVideo: boolean, allowPush: bool
     const sources = allowVideo ? ", un fichier vidéo ou un lien YouTube" : "";
     throw new ApiError(400, "invalid_files", `Envoyez un PDF, de 1 à ${MAX_PHOTOS} photos${sources}.`);
   }
+  if (omit.length) source.omit = omit as ScoreOption[];
   return { source, files, subscription };
 }
 
@@ -391,7 +403,7 @@ async function convertSource(source: JobSource, inputDir: string, dir: string, s
   try {
     if (source.kind === "video" || source.kind === "video_file") {
       const result = await convertVideo(source, inputDir, dir, send, signal);
-      return { ...result, name: outputName(result.name) };
+      return { ...result, data: filterScore(result.data, source.omit), name: outputName(result.name) };
     }
     const input = join(dir, "score.pdf");
     let warning = "";
@@ -409,7 +421,8 @@ async function convertSource(source: JobSource, inputDir: string, dir: string, s
       }
       throw e;
     });
-    return { ...score, warning: [warning, score.warning].filter(Boolean).join(" ") || undefined, name: outputName(source.name) };
+    return { ...score, data: filterScore(score.data, source.omit),
+      warning: [warning, score.warning].filter(Boolean).join(" ") || undefined, name: outputName(source.name) };
   } catch (error) {
     if (signal.aborted && signal.reason?.name === "TimeoutError") throw new ApiError(504, "timeout", "Le délai de conversion est dépassé.");
     if (error instanceof Error && error.message.includes("n'a trouvé de musique lisible")) throw new ApiError(422, "no_score", error.message);
@@ -428,6 +441,7 @@ const jobs = new JobQueue(process.env.MUSEOCR_DATA_DIR || "./data", retentionHou
   notify,
 );
 await jobs.restore();
+const archiveScript = (await Bun.file("score-archive.js").text()).replace('from "fflate"', 'from "/editor/fflate.js"');
 
 function apiResponse(req: Request, action: (headers: Headers) => Response | Promise<Response>) {
   const headers = apiHeaders(req);
@@ -496,6 +510,10 @@ function convertApi(req: Request, server: Peer) {
   });
 }
 
+function jsAsset(source: string) {
+  return new Response(source, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" } });
+}
+
 Bun.serve({
   port: Number(process.env.PORT ?? 3000),
   maxRequestBodySize: 100 * 1024 * 1024,
@@ -503,6 +521,17 @@ Bun.serve({
   routes: {
     "/": new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } }),
     "/favicon.svg": new Response(favicon, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } }),
+    "/editor": new Response(editorPage, { headers: {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'",
+      "referrer-policy": "no-referrer",
+    } }),
+    "/editor.js": jsAsset(editorScript),
+    "/editor/archive.js": jsAsset(archiveScript),
+    "/editor/fflate.js": jsAsset(fflateScript),
+    "/editor/preview.js": jsAsset(previewScript),
+    "/editor/opensheetmusicdisplay.min.js.LICENSE.txt": new Response(previewLicense),
+    "/editor/fflate.LICENSE.txt": new Response(fflateLicense),
     "/healthz": new Response("ok"),
     "/api/v1/convert": {
       POST: convertApi,

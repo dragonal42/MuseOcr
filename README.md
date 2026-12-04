@@ -76,6 +76,8 @@ L’API ne demande aucun code. L’identifiant est un UUID aléatoire. Toute per
 
 Envoyez une seule source par demande. Utilisez `photos` pour une à six images dans l’ordre, `pdf` pour un PDF, `url` pour un lien YouTube ou `video` pour un fichier vidéo. Les images JPEG, PNG, WebP et HEIC/HEIF sont limitées à 12 Mio et 30 mégapixels chacune. Le champ `mode` vaut `gray` (par défaut) ou `bw`. Pour une vidéo, `layout` accepte `auto` (par défaut), `single` (une page à la fois) ou `double` (deux pages côte à côte). Le champ facultatif `name` donne le nom du résultat.
 
+Le champ facultatif `omit` peut être répété pour retirer des éléments du MusicXML exporté. Il accepte `texts` (textes et repères imprimés), `lyrics`, `accents`, `slurs` (liaisons d’expression), `ties` (liaisons de prolongation), `dynamics`, `ornaments` et `chords` (symboles d’accord). Par défaut, tout est conservé. Le filtrage est effectué après Audiveris. Il préserve les hauteurs, durées et altérations des notes.
+
 ```sh
 curl --fail-with-body -F "pdf=@partition.pdf" https://museocr.billiar.info/api/v1/jobs
 curl --fail-with-body -F "video=@conducteur.mov" -F "layout=single" https://museocr.billiar.info/api/v1/jobs
@@ -220,11 +222,20 @@ self.addEventListener("notificationclick", event => {
 ## Convertir un PDF depuis la page web
 
 1. Numérisez la partition papier en PDF, de préférence à 300 dpi. Depuis un téléphone, enregistrez le scan en PDF avant de le sélectionner.
-2. Dans MuseOCR, choisissez un PDF, des photos, un fichier vidéo ou un lien YouTube. Après réception, vous pouvez fermer la page et reprendre la demande dans **Mes conversions**.
+2. Dans **Options de conversion**, décochez les éléments à retirer si nécessaire, puis choisissez un PDF, des photos, un fichier vidéo ou un lien YouTube. Après réception, vous pouvez fermer la page et reprendre la demande dans **Mes conversions**.
 3. Cliquez sur **Télécharger le MusicXML (.mxl)**. Relisez le résultat, notamment les rythmes, les altérations, les liaisons et la transposition. Dans MuseScore, vous pouvez corriger la partition puis l’enregistrer en `.mscz`.
-4. Cliquez sur **Ouvrir Bibi Trumpet** pour ouvrir la demande dans l’application. Pour un fichier corrigé, utilisez **Importer** et choisissez le `.mscz`. Pour un conducteur, sélectionnez la partie de trompette après l’import.
+4. Cliquez sur **Modifier la partition** pour ouvrir le résultat dans l’éditeur MuseOCR, puis enregistrez votre version. Depuis Bibi Trumpet, utilisez ensuite **Importer** pour ouvrir le fichier de votre choix.
 
 L’import personnel est disponible pendant la séance. Pour mettre une même partition à disposition de plusieurs élèves, communiquez-leur le fichier à importer.
+
+### Retoucher une partition dans le navigateur
+
+L’[éditeur MuseOCR](https://museocr.billiar.info/editor) ouvre directement les fichiers `.musicxml`, `.xml`, `.mxl`, `.mscx` et `.mscz`. Les fichiers importés sont lus dans le navigateur.
+
+- Pour un fichier MusicXML, l’éditeur affiche la partition et permet de modifier le titre ou la hauteur des notes par partie et mesure. La rubrique **Source XML** permet d’appliquer d’autres corrections. **Enregistrer** télécharge un nouveau fichier `.musicxml`.
+- Pour un fichier MuseScore, l’éditeur permet de modifier le titre et la source MSCX de la partition principale. Si vous avez ouvert un fichier `.mscz`, l’enregistrement conserve le format compressé, les parties séparées et les autres éléments de l’archive.
+
+Pour une gravure entièrement graphique, [Flat accepte le MusicXML et le MSCZ](https://help.flat.io/en/music-notation-software/import/) et [exporte en MusicXML](https://help.flat.io/en/music-notation-software/print-export/). [Soundslice importe le MusicXML](https://www.soundslice.com/help/en/creating/importing/63/musicxml/) et [réserve l’export aux offres payantes](https://www.soundslice.com/help/en/creating/slice-manager/161/exporting/).
 
 ### Importer une vidéo de partition
 
