@@ -75,7 +75,7 @@ L’API ne demande aucun code. L’identifiant est un UUID aléatoire. Toute per
 | GET | `/api/v1/jobs/:id/result` | Fichier MusicXML compressé. Renvoie `409` tant que le fichier est indisponible et `404` après expiration. |
 | GET | `/api/v1/push` | Clé publique VAPID dans `publicKey`, ou `null` si les notifications sont désactivées. |
 
-Envoyez une seule source par demande. Utilisez `photos` pour une à six images dans l’ordre, `pdf` pour un PDF, `url` pour un lien YouTube ou `video` pour un fichier vidéo. Les images JPEG, PNG, WebP et HEIC/HEIF sont limitées à 12 Mio et 30 mégapixels chacune. Le champ `mode` vaut `gray` (par défaut) ou `bw`. Pour une vidéo, `layout` accepte `auto` (par défaut), `single` (une page à la fois) ou `double` (deux pages côte à côte). Le champ facultatif `name` donne le nom du résultat.
+Envoyez une seule source par demande. Utilisez `photos` pour une à six images dans l’ordre, `pdf` pour un PDF, `url` pour un lien YouTube ou `video` pour un fichier vidéo. Les images JPEG, PNG, WebP et HEIC/HEIF sont limitées à 12 Mio et 30 mégapixels chacune. Le champ `mode` vaut `gray` (par défaut) ou `bw`. Pour une vidéo, le mode single (par défaut) conserve chaque écran entier. Le mode double découpe deux pages côte à côte. La valeur auto reste acceptée et conserve chaque écran entier. Le champ facultatif `name` donne le nom du résultat.
 
 Le champ facultatif `omit` peut être répété pour retirer des éléments du MusicXML exporté. Il accepte `texts` (textes et repères imprimés), `lyrics`, `accents`, `slurs` (liaisons d’expression), `ties` (liaisons de prolongation), `dynamics`, `ornaments` et `chords` (symboles d’accord). Par défaut, tout est conservé. Le filtrage est effectué après Audiveris. Il préserve les hauteurs, durées et altérations des notes.
 
@@ -248,7 +248,7 @@ Le lien **Éditeur léger** ouvre les outils de retouche existants. Les fichiers
 
 ### Importer une vidéo de partition
 
-Dans **Vidéo**, choisissez **Importer un fichier vidéo**, puis sélectionnez un MP4, MOV, M4V, WebM, MKV ou AVI de **100 Mo et une heure maximum**. Vous pouvez aussi coller un lien YouTube. Pour obtenir de bonnes images, laissez chaque page fixe quelques secondes et utilisez de préférence une vidéo nette en 1080p ou plus. Si une page paysage est coupée en deux, choisissez **Une seule page à la fois**.
+Dans **Vidéo**, choisissez **Importer un fichier vidéo**, puis sélectionnez un MP4, MOV, M4V, WebM, MKV ou AVI de **100 Mo et une heure maximum**. Vous pouvez aussi coller un lien YouTube. Pour obtenir de bonnes images, laissez chaque page fixe quelques secondes et utilisez de préférence une vidéo nette en 1080p ou plus. Chaque écran est conservé entier par défaut, même en paysage. Choisissez **Deux pages côte à côte** uniquement si la vidéo affiche deux pages en même temps.
 
 Une fois la demande terminée, **Télécharger les pages (PDF)** rassemble les pages dans l’ordre et **Télécharger les images (ZIP)** fournit un PNG numéroté par page. Retrouvez les deux fichiers dans **Mes conversions** tant que la demande est conservée. Ils sont aussi disponibles si les pages ont été extraites mais que la transcription en MusicXML a échoué. L’API fournit les liens dans `pages.pdf` et `pages.zip` dans le statut de la demande.
 

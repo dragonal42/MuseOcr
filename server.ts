@@ -201,21 +201,20 @@ async function extractVideoPages(file: string, layout: VideoLayout, dir: string,
 
   const pngs: string[] = [];
   for (const [i, t] of times.entries()) {
-    // Bandes noires retirées ; une zone utile plus large que haute = deux pages côte à côte, coupées en deux.
+    // Retire les bandes noires. Seule la disposition double autorise une coupe au milieu.
     let crop = "";
     await run(["ffmpeg", "-hide_banner", "-ss", String(t), ...VIDEO_INPUT_OPTIONS, "-i", file, "-map", "0:V:0", "-frames:v", "1", "-vf", "cropdetect=limit=0.2:round=2:skip=0", "-f", "null", "-"], signal, (l) => {
       crop = l.match(/crop=\d+:\d+:\d+:\d+/)?.[0] ?? crop;
     });
     const [w, h] = crop.slice(5).split(":").map(Number);
     if (!w || !h) crop = "";
-    const split = layout === "double" || (layout === "auto" && w > h);
+    const split = layout === "double";
     const halves = split ? ["crop=iw/2:ih:0:0", "crop=iw/2:ih:iw/2:0"] : [""];
     for (const half of halves) {
       const png = join(dir, `page-${String(pngs.length + 1).padStart(3, "0")}.png`);
-      // Chaque page ramenée à la hauteur d'un A4 scanné à 300 dpi (3508 px) : c'est l'échelle attendue par Audiveris,
-      // qui refuse des portées trop serrées (une vidéo 1080p de conducteur fait ~4 px entre deux lignes).
+      // Agrandit les portées pour Audiveris tout en restant sous sa limite de 20 Mpx, y compris en paysage.
       // 300 dpi déclarés dans le PNG, sinon img2pdf met 96 dpi et Audiveris agrandit encore ×3, au-delà de sa limite de 20 Mpx.
-      const vf = [crop, half, "scale=-2:3508:flags=lanczos"].filter(Boolean).join(",");
+      const vf = [crop, half, "scale=5500:3508:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos"].filter(Boolean).join(",");
       await run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", String(t), ...VIDEO_INPUT_OPTIONS, "-i", file, "-map", "0:V:0", "-frames:v", "1", "-vf", vf, "-dpi", "300", png], signal);
       pngs.push(png);
     }
@@ -347,7 +346,7 @@ async function readSubmission(req: Request, allowVideo: boolean, allowPush: bool
   const name = typeof rawName === "string" ? rawName.trim().slice(0, 256) : "";
   const videoUrl = form.get("url");
   const uploadedVideo = form.get("video");
-  const layout = form.get("layout") ?? "auto";
+  const layout = form.get("layout") ?? "single";
   const omit = [...new Set(form.getAll("omit"))];
   if (omit.some(option => typeof option !== "string" || !Object.hasOwn(scoreOptions, option))) {
     throw new ApiError(400, "invalid_score_option", "Une des options de conversion est inconnue.");
@@ -393,7 +392,7 @@ async function convertVideo(source: JobSource, inputDir: string, dir: string, se
     ? { file: join(inputDir, VIDEO_INPUT), title: "Vidéo" }
     : await downloadVideo(source.url!, dir, send, signal);
   const height = await probeVideo(file, signal);
-  const { pdf, pngs } = await extractVideoPages(file, source.layout ?? "auto", dir, send, signal);
+  const { pdf, pngs } = await extractVideoPages(file, source.layout ?? "single", dir, send, signal);
   if (keepPages) {
     const pages = join(dir, VIDEO_PAGES);
     await mkdir(pages);
