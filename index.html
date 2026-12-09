@@ -141,11 +141,15 @@
       <p class="hint source-hint" id="pdf-hint">Pour une partition papier, numérisez-la en PDF à 300 dpi si possible.</p>
     </div>
     <div id="panel-video" role="tabpanel" aria-labelledby="tab-video" data-panel="video" hidden>
-      <label for="video-layout">Disposition des pages</label>
-      <select id="video-layout">
-        <option value="single">Une image entière par écran</option>
-        <option value="double">Deux pages côte à côte</option>
-      </select>
+      <fieldset id="video-options">
+        <legend>Extraction des pages</legend>
+        <label for="video-start">Début (secondes)</label>
+        <input id="video-start" type="number" min="0" max="3600" step="any" placeholder="0">
+        <label for="video-end">Fin (secondes depuis le début)</label>
+        <input id="video-end" type="number" min="0" max="3600" step="any" placeholder="Fin de la vidéo">
+        <label><input id="video-layout" type="checkbox"> Deux pages côte à côte</label>
+        <label><input id="video-sharpen" type="checkbox"> Renforcer la netteté</label>
+      </fieldset>
       <form class="url">
         <label for="url">Lien YouTube</label>
         <input type="url" id="url" required placeholder="https://www.youtube.com/watch?v=…">
@@ -252,7 +256,7 @@ $("#panel-video form:not(.video-file)").onsubmit = (e) => {
   e.preventDefault();
   const body = new FormData();
   body.set("url", $("#url").value.trim());
-  body.set("layout", $("#video-layout").value);
+  if (!setVideoOptions(body)) return;
   start("video", $("#url").value.trim(), body);
 };
 
@@ -260,6 +264,22 @@ $("#video-form").onsubmit = (e) => {
   e.preventDefault();
   if (startVideo($("#video-file").files[0])) $("#video-form").reset();
 };
+
+function setVideoOptions(body) {
+  const start = $("#video-start");
+  const end = $("#video-end");
+  if (!start.reportValidity() || !end.reportValidity()) return false;
+  if (end.value && end.valueAsNumber <= (start.valueAsNumber || 0)) {
+    inputError.textContent = "La fin doit être après le début.";
+    inputError.hidden = false;
+    return false;
+  }
+  if (start.value) body.set("startSeconds", String(start.valueAsNumber));
+  if (end.value) body.set("endSeconds", String(end.valueAsNumber));
+  body.set("layout", $("#video-layout").checked ? "double" : "single");
+  if ($("#video-sharpen").checked) body.set("sharpen", "true");
+  return true;
+}
 
 function startVideo(file) {
   if (!file?.size || file.size > 100_000_000) {
@@ -269,7 +289,7 @@ function startVideo(file) {
   }
   const body = new FormData();
   body.set("video", file);
-  body.set("layout", $("#video-layout").value);
+  if (!setVideoOptions(body)) return false;
   start("video_file", file.name, body);
   return true;
 }

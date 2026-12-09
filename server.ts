@@ -13,7 +13,7 @@ import fflateScript from "./node_modules/fflate/esm/browser.js" with { type: "te
 import fflateLicense from "./node_modules/fflate/LICENSE" with { type: "text" };
 import previewScript from "./node_modules/opensheetmusicdisplay/build/opensheetmusicdisplay.min.js" with { type: "text" };
 import previewLicense from "./node_modules/opensheetmusicdisplay/build/opensheetmusicdisplay.min.js.LICENSE.txt" with { type: "text" };
-import { ApiError, JobQueue, VIDEO_INPUT, VIDEO_PAGES, type JobSource, type Progress, type VideoLayout } from "./jobs";
+import { ApiError, JobQueue, VIDEO_INPUT, VIDEO_PAGES, type JobSource, type Progress } from "./jobs";
 import { filterScore, scoreOptions, type ScoreOption } from "./score-options";
 import { notify, pushPublicKey, readSubscription } from "./push";
 
@@ -171,16 +171,17 @@ async function probeVideo(file: string, signal: AbortSignal) {
   if (!video?.width || !video?.height) throw new ApiError(422, "invalid_video", "Le fichier ne contient aucune piste vidéo lisible.");
   const duration = Number(metadata.format?.duration);
   if (duration > MAX_VIDEO_SECONDS) throw new ApiError(422, "video_too_long", "La vidéo doit durer une heure maximum.");
-  return video.height;
+  return { height: video.height, duration: Number.isFinite(duration) ? duration : undefined };
 }
 
-async function extractVideoPages(file: string, layout: VideoLayout, dir: string, send: Send, signal: AbortSignal) {
-  // Score de changement d'image toutes les 0,5 s ; une page = une suite d'images sans tourne, gardée si elle dure ≥ 1 s
-  // (ce qui écarte les fondus). On en extrait l'image du milieu.
+async function extractVideoPages(file: string, source: JobSource, duration: number | undefined, dir: string, send: Send, signal: AbortSignal) {
+  const start = source.startSeconds ?? 0;
+  const end = Math.min(source.endSeconds ?? MAX_VIDEO_SECONDS + 1, duration ?? Infinity);
+  if (end <= start) throw new ApiError(422, "invalid_video_range", "La plage choisie ne contient aucune vidéo.");
   send({ phase: "frames", detail: "Recherche des tournes de page", progress: 0 });
   const samples: { t: number; score: number }[] = [];
-  await run(["ffmpeg", "-hide_banner", "-nostats", ...VIDEO_INPUT_OPTIONS, "-i", file, "-map", "0:V:0", "-an",
-    "-t", String(MAX_VIDEO_SECONDS + 1), "-vf", "fps=2,select='gte(scene,0)',metadata=print:file=-", "-f", "null", "-"], signal, (l) => {
+  await run(["ffmpeg", "-hide_banner", "-nostats", "-ss", String(start), "-t", String(end - start), ...VIDEO_INPUT_OPTIONS, "-i", file, "-map", "0:V:0", "-an",
+    "-vf", "fps=4:eof_action=pass,select='gte(scene,0)',metadata=print:file=-", "-f", "null", "-"], signal, (l) => {
     const t = l.match(/pts_time:([\d.]+)/);
     if (t) samples.push({ t: Number(t[1]), score: 0 });
     const s = l.match(/lavfi\.scene_score=([\d.]+)/);
@@ -194,7 +195,9 @@ async function extractVideoPages(file: string, layout: VideoLayout, dir: string,
     if (s.score > PAGE_TURN) segments.push([]);
     segments[segments.length - 1].push(s.t);
   }
-  const times = segments.filter((s) => s.length >= 2).map((s) => s[Math.floor(s.length / 2)]);
+  // Exclut les transitions courtes au milieu, tout en conservant la dernière page même si elle défile vite.
+  const times = segments.filter((s, i) => s.length >= 4 || (s.length > 0 && i === segments.length - 1))
+    .map(s => start + s[Math.floor(s.length / 2)]).filter(t => t < end);
   if (!times.length) throw new ApiError(422, "no_video_pages", "Aucune page fixe trouvée dans la vidéo.");
   // ponytail: une vidéo à défilement continu n'a pas de page fixe ; il faudrait recoller les bandes
   if (times.length > 300) throw new ApiError(422, "too_many_video_pages", "Trop de changements d’image. Choisissez une vidéo qui affiche des pages fixes.");
@@ -208,13 +211,14 @@ async function extractVideoPages(file: string, layout: VideoLayout, dir: string,
     });
     const [w, h] = crop.slice(5).split(":").map(Number);
     if (!w || !h) crop = "";
-    const split = layout === "double";
+    const split = source.layout === "double";
     const halves = split ? ["crop=iw/2:ih:0:0", "crop=iw/2:ih:iw/2:0"] : [""];
     for (const half of halves) {
       const png = join(dir, `page-${String(pngs.length + 1).padStart(3, "0")}.png`);
       // Agrandit les portées pour Audiveris tout en restant sous sa limite de 20 Mpx, y compris en paysage.
       // 300 dpi déclarés dans le PNG, sinon img2pdf met 96 dpi et Audiveris agrandit encore ×3, au-delà de sa limite de 20 Mpx.
-      const vf = [crop, half, "scale=5500:3508:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos"].filter(Boolean).join(",");
+      const sharpen = source.sharpen ? "unsharp=5:5:0.65:5:5:0" : "";
+      const vf = [crop, half, sharpen, "scale=5500:3508:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos"].filter(Boolean).join(",");
       await run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", String(t), ...VIDEO_INPUT_OPTIONS, "-i", file, "-map", "0:V:0", "-frames:v", "1", "-vf", vf, "-dpi", "300", png], signal);
       pngs.push(png);
     }
@@ -383,6 +387,22 @@ async function readSubmission(req: Request, allowVideo: boolean, allowPush: bool
     const sources = allowVideo ? ", un fichier vidéo ou un lien YouTube" : "";
     throw new ApiError(400, "invalid_files", `Envoyez un PDF, de 1 à ${MAX_PHOTOS} photos${sources}.`);
   }
+  if (source.kind === "video" || source.kind === "video_file") {
+    const seconds = (field: string) => {
+      const value = form.get(field);
+      if (value === null || value === "") return undefined;
+      if (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value) || Number(value) > MAX_VIDEO_SECONDS) {
+        throw new ApiError(400, "invalid_video_range", "Indiquez un temps en secondes entre 0 et 3600.");
+      }
+      return Number(value);
+    };
+    source.startSeconds = seconds("startSeconds");
+    source.endSeconds = seconds("endSeconds");
+    if (source.endSeconds !== undefined && source.endSeconds <= (source.startSeconds ?? 0)) {
+      throw new ApiError(400, "invalid_video_range", "La fin doit être après le début.");
+    }
+    if (form.get("sharpen") === "true") source.sharpen = true;
+  }
   if (omit.length) source.omit = omit as ScoreOption[];
   return { source, files, subscription };
 }
@@ -391,8 +411,8 @@ async function convertVideo(source: JobSource, inputDir: string, dir: string, se
   const { file, title } = source.kind === "video_file"
     ? { file: join(inputDir, VIDEO_INPUT), title: "Vidéo" }
     : await downloadVideo(source.url!, dir, send, signal);
-  const height = await probeVideo(file, signal);
-  const { pdf, pngs } = await extractVideoPages(file, source.layout ?? "single", dir, send, signal);
+  const { height, duration } = await probeVideo(file, signal);
+  const { pdf, pngs } = await extractVideoPages(file, source, duration, dir, send, signal);
   if (keepPages) {
     const pages = join(dir, VIDEO_PAGES);
     await mkdir(pages);

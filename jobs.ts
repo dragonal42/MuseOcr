@@ -18,6 +18,9 @@ export type JobSource = {
   mode?: string;
   url?: string;
   layout?: VideoLayout;
+  startSeconds?: number;
+  endSeconds?: number;
+  sharpen?: boolean;
   omit?: ScoreOption[];
   files: number;
 };
