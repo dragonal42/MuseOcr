@@ -203,6 +203,7 @@ async function extractVideoPages(file: string, source: JobSource, duration: numb
   if (times.length > 300) throw new ApiError(422, "too_many_video_pages", "Trop de changements d’image. Choisissez une vidéo qui affiche des pages fixes.");
 
   const pngs: string[] = [];
+  let useCpu = false;
   for (const [i, t] of times.entries()) {
     // Retire les bandes noires. Seule la disposition double autorise une coupe au milieu.
     let crop = "";
@@ -224,17 +225,30 @@ async function extractVideoPages(file: string, source: JobSource, duration: numb
         const vf = [crop, half, limitInput].filter(Boolean).join(",");
         await run([...extract, "-y", "-vf", vf, original], signal);
         send({ phase: "frames", detail: `Real-ESRGAN : amélioration de la page ${pngs.length + 1}`, progress: i / times.length });
-        await run([
-          process.env.REALESRGAN_BIN || "/opt/realesrgan/realesrgan-ncnn-vulkan",
-          "-i", original, "-o", enhanced, "-n", "realesr-animevideov3", "-s", "4",
-          "-m", process.env.REALESRGAN_MODELS || "/opt/realesrgan/models", "-t", "256", "-j", "1:2:1",
-        ], signal).then(async () => {
+        const models = process.env.REALESRGAN_MODELS || "/opt/realesrgan/models";
+        try {
+          if (!useCpu) {
+            await run([
+              process.env.REALESRGAN_BIN || "/opt/realesrgan/realesrgan-ncnn-vulkan",
+              "-i", original, "-o", enhanced, "-n", "realesr-animevideov3", "-s", "4",
+              "-m", models, "-t", "256", "-j", "1:2:1",
+            ], signal).catch(error => {
+              signal.throwIfAborted();
+              if (!/LLVM ERROR|invalid gpu device|vkCreateInstance failed/i.test(error.log ?? "")) throw error;
+              console.warn("Real-ESRGAN : Vulkan indisponible, passage au calcul CPU.");
+              useCpu = true;
+            });
+          }
+          if (useCpu) {
+            send({ phase: "frames", detail: `Real-ESRGAN sur le processeur : page ${pngs.length + 1}`, progress: i / times.length });
+            await run([SCAN_PYTHON, "/app/upscale.py", original, enhanced, models], signal);
+          }
           if (!(await Bun.file(enhanced).exists())) throw new Error("Real-ESRGAN n’a produit aucune image.");
-        }).catch(error => {
+        } catch (error) {
           signal.throwIfAborted();
-          console.error(error);
-          throw new ApiError(422, "realesrgan_failed", "Real-ESRGAN a échoué. Vérifiez le moteur Vulkan du serveur ou relancez sans amélioration IA.");
-        });
+          console.error("Real-ESRGAN :", error.message, error.log ?? "");
+          throw new ApiError(422, "realesrgan_failed", "Real-ESRGAN a échoué. Consultez le journal du serveur ou relancez sans amélioration IA.");
+        }
         await run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", enhanced, "-frames:v", "1", "-vf", scale, "-dpi", "300", png], signal);
         await rm(enhanced);
         await rm(original);

@@ -38,8 +38,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     rm -rf /tmp/* /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements-scan.txt ./
-RUN python3 -m venv /opt/museocr-scan && /opt/museocr-scan/bin/pip install --no-cache-dir -r requirements-scan.txt
-COPY scan.py ./
+RUN python3 -m venv /opt/museocr-scan && /opt/museocr-scan/bin/pip install --no-cache-dir -r requirements-scan.txt && \
+    /opt/museocr-scan/bin/pip install --no-cache-dir --no-deps --only-binary=:all: ncnn==1.0.20250503
+COPY scan.py upscale.py ./
 COPY --from=build /app/museocr /app/score-archive.js ./
 COPY --from=musescore-web /musescore-online ./musescore-online
 ENV AUDIVERIS=/opt/audiveris/bin/Audiveris PORT=3000 SCAN_PYTHON=/opt/museocr-scan/bin/python MUSEOCR_DATA_DIR=/data
