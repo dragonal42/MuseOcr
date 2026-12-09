@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,7 +13,7 @@ import fflateScript from "./node_modules/fflate/esm/browser.js" with { type: "te
 import fflateLicense from "./node_modules/fflate/LICENSE" with { type: "text" };
 import previewScript from "./node_modules/opensheetmusicdisplay/build/opensheetmusicdisplay.min.js" with { type: "text" };
 import previewLicense from "./node_modules/opensheetmusicdisplay/build/opensheetmusicdisplay.min.js.LICENSE.txt" with { type: "text" };
-import { ApiError, JobQueue, VIDEO_INPUT, type JobSource, type Progress, type VideoLayout } from "./jobs";
+import { ApiError, JobQueue, VIDEO_INPUT, VIDEO_PAGES, type JobSource, type Progress, type VideoLayout } from "./jobs";
 import { filterScore, scoreOptions, type ScoreOption } from "./score-options";
 import { notify, pushPublicKey, readSubscription } from "./push";
 
@@ -223,7 +223,7 @@ async function extractVideoPages(file: string, layout: VideoLayout, dir: string,
   }
   const pdf = join(dir, "score.pdf");
   await run(["img2pdf", ...pngs, "-o", pdf], signal);
-  return pdf;
+  return { pdf, pngs };
 }
 
 function youtube(raw: string) {
@@ -388,12 +388,19 @@ async function readSubmission(req: Request, allowVideo: boolean, allowPush: bool
   return { source, files, subscription };
 }
 
-async function convertVideo(source: JobSource, inputDir: string, dir: string, send: Send, signal: AbortSignal) {
+async function convertVideo(source: JobSource, inputDir: string, dir: string, send: Send, signal: AbortSignal, keepPages = false) {
   const { file, title } = source.kind === "video_file"
     ? { file: join(inputDir, VIDEO_INPUT), title: "Vidéo" }
     : await downloadVideo(source.url!, dir, send, signal);
   const height = await probeVideo(file, signal);
-  const pdf = await extractVideoPages(file, source.layout ?? "auto", dir, send, signal);
+  const { pdf, pngs } = await extractVideoPages(file, source.layout ?? "auto", dir, send, signal);
+  if (keepPages) {
+    const pages = join(dir, VIDEO_PAGES);
+    await mkdir(pages);
+    await copyFile(pdf, join(pages, "pages.pdf"));
+    await run(["zip", "-q", "-0", "-j", join(pages, "pages.zip"), ...pngs], signal);
+    await rename(pages, join(dirname(dir), VIDEO_PAGES));
+  }
   const lowRes = height < MIN_HEIGHT ? `Vidéo en ${height}p : le résultat peut être approximatif.` : "";
   const result = await omr(pdf, dir, send, signal).catch(e => {
     if (height < MIN_HEIGHT && !signal.aborted && e instanceof Error && e.message.includes("n'a trouvé de musique lisible"))
@@ -403,10 +410,10 @@ async function convertVideo(source: JobSource, inputDir: string, dir: string, se
   return { ...result, name: source.name || title, warning: [lowRes, result.warning].filter(Boolean).join(" ") || undefined };
 }
 
-async function convertSource(source: JobSource, inputDir: string, dir: string, send: Send, signal: AbortSignal) {
+async function convertSource(source: JobSource, inputDir: string, dir: string, send: Send, signal: AbortSignal, keepVideoPages = false) {
   try {
     if (source.kind === "video" || source.kind === "video_file") {
-      const result = await convertVideo(source, inputDir, dir, send, signal);
+      const result = await convertVideo(source, inputDir, dir, send, signal, keepVideoPages);
       return { ...result, data: filterScore(result.data, source.omit), name: outputName(result.name) };
     }
     const input = join(dir, "score.pdf");
@@ -441,7 +448,7 @@ const jobs = new JobQueue(process.env.MUSEOCR_DATA_DIR || "./data", retentionHou
     return true;
   },
   () => { working = false; },
-  (source, input, work, send) => convertSource(source, input, work, send, AbortSignal.timeout(JOB_TIMEOUT)),
+  (source, input, work, send) => convertSource(source, input, work, send, AbortSignal.timeout(JOB_TIMEOUT), true),
   notify,
 );
 await jobs.restore();
@@ -598,6 +605,17 @@ Bun.serve({
         return apiResponse(req, headers => {
           const { file, name, warning } = jobs.resultFile(jobs.find(req.params.id));
           return mxlResponse(headers, file, name, warning);
+        });
+      },
+      OPTIONS: preflight,
+    },
+    "/api/v1/jobs/:id/pages/:format": {
+      GET(req) {
+        return apiResponse(req, async headers => {
+          const { file, format, name } = await jobs.pagesFile(jobs.find(req.params.id), req.params.format);
+          headers.set("Content-Type", `application/${format}`);
+          headers.set("Content-Disposition", `attachment; filename="pages.${format}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, character => "%" + character.charCodeAt(0).toString(16))}`);
+          return new Response(file, { headers });
         });
       },
       OPTIONS: preflight,

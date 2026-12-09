@@ -480,6 +480,19 @@ function finish(e, items) {
       r.append(actions);
     }
   }
+  if (e.pages) {
+    const downloads = document.createElement("div");
+    downloads.className = "actions";
+    for (const [url, label] of [[e.pages.pdf, "Télécharger les pages (PDF)"], [e.pages.zip, "Télécharger les images (ZIP)"]]) {
+      const link = document.createElement("a");
+      link.className = "btn ghost";
+      link.href = url;
+      link.download = "";
+      link.textContent = label;
+      downloads.append(link);
+    }
+    r.append(downloads);
+  }
   r.querySelector("strong").focus();
   $("#cancel").textContent = "Retour aux conversions";
 }
