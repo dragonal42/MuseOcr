@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, open, readFile, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ScoreOption } from "./score-options";
@@ -21,6 +22,7 @@ export type JobSource = {
   files: number;
 };
 export const VIDEO_INPUT = "video-upload";
+export const VIDEO_PAGES = "video-pages";
 export type PushSubscription = { endpoint: string; keys: { p256dh: string; auth: string } };
 type Job = {
   id: string;
@@ -153,13 +155,23 @@ export class JobQueue {
   }
 
   view(job: Job) {
+    const pages = terminal(job) && existsSync(join(this.path(job.id), VIDEO_PAGES));
+    const url = `/api/v1/jobs/${job.id}/pages`;
     return {
       id: job.id, status: job.status, ...job.step,
       createdAt: new Date(job.createdAt).toISOString(),
       updatedAt: new Date(job.updatedAt).toISOString(),
       expiresAt: job.expiresAt ? new Date(job.expiresAt).toISOString() : undefined,
       filename: job.result?.name, warning: job.result?.warning, error: job.error,
+      pages: pages ? { pdf: `${url}/pdf`, zip: `${url}/zip` } : undefined,
     };
+  }
+
+  async pagesFile(job: Job, format: string) {
+    if (format !== "pdf" && format !== "zip") throw new ApiError(404, "not_found", "Format introuvable.");
+    const file = Bun.file(join(this.path(job.id), VIDEO_PAGES, `pages.${format}`));
+    if (!terminal(job) || !(await file.exists())) throw new ApiError(404, "pages_unavailable", "Les pages extraites ne sont pas disponibles.");
+    return { file, format, name: (job.result?.name.replace(/\.mxl$/i, "") || job.source.name || "partition") + `-pages.${format}` };
   }
 
   resultFile(job: Job) {
@@ -247,6 +259,7 @@ export class JobQueue {
     let finished: Job;
     try {
       await rm(work, { recursive: true, force: true });
+      await rm(join(dir, VIDEO_PAGES), { recursive: true, force: true });
       await mkdir(work, { mode: 0o700 });
       const result = await this.convert(job.source, join(dir, "input"), work, step => {
         job.step = step;

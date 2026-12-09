@@ -29,7 +29,7 @@ ADD https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknow
 # GTK 3 est chargé par Audiveris même en mode batch.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libasound2t64 libbsd0 libx11-6 libxext6 libxi6 libxrender1 libxtst6 zlib1g libgtk-3-0t64 fonts-dejavu-core \
-      ca-certificates python3 python3-venv ffmpeg img2pdf poppler-utils && \
+      ca-certificates python3 python3-venv ffmpeg img2pdf poppler-utils zip && \
     dpkg-deb -x /tmp/audiveris.deb / && \
     python3 -m zipfile -e /tmp/deno.zip /usr/local/bin/ && chmod +x /usr/local/bin/deno && \
     rm -rf /tmp/* /var/lib/apt/lists/*

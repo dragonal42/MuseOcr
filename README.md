@@ -250,6 +250,8 @@ Le lien **Éditeur léger** ouvre les outils de retouche existants. Les fichiers
 
 Dans **Vidéo**, choisissez **Importer un fichier vidéo**, puis sélectionnez un MP4, MOV, M4V, WebM, MKV ou AVI de **100 Mo et une heure maximum**. Vous pouvez aussi coller un lien YouTube. Pour obtenir de bonnes images, laissez chaque page fixe quelques secondes et utilisez de préférence une vidéo nette en 1080p ou plus. Si une page paysage est coupée en deux, choisissez **Une seule page à la fois**.
 
+Une fois la demande terminée, **Télécharger les pages (PDF)** rassemble les pages dans l’ordre et **Télécharger les images (ZIP)** fournit un PNG numéroté par page. Retrouvez les deux fichiers dans **Mes conversions** tant que la demande est conservée. Ils sont aussi disponibles si les pages ont été extraites mais que la transcription en MusicXML a échoué. L’API fournit les liens dans `pages.pdf` et `pages.zip` dans le statut de la demande.
+
 Certaines requêtes YouTube déclenchent un contrôle de connexion avant le téléchargement. MuseOCR affiche alors le code `youtube_auth_required` dans le statut de la demande et propose l’import du fichier vidéo. Si vous avez déjà la vidéo sur votre appareil, cet import fonctionne indépendamment de YouTube.
 
 ## Comment Sylvain l’a construit
