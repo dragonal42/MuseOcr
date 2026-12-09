@@ -25,13 +25,16 @@ ADD https://github.com/tesseract-ocr/tessdata/raw/main/eng.traineddata \
 # Deno : runtime JavaScript dont yt-dlp a besoin pour YouTube.
 ADD --chmod=755 https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp /usr/local/bin/yt-dlp
 ADD https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip /tmp/deno.zip
+ADD --checksum=sha256:e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96 https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip /tmp/realesrgan.zip
 # Le .deb est extrait plutôt qu'installé : son postinst (menus xdg) échoue sans bureau.
 # GTK 3 est chargé par Audiveris même en mode batch.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libasound2t64 libbsd0 libx11-6 libxext6 libxi6 libxrender1 libxtst6 zlib1g libgtk-3-0t64 fonts-dejavu-core \
-      ca-certificates python3 python3-venv ffmpeg img2pdf poppler-utils zip && \
+      ca-certificates python3 python3-venv ffmpeg img2pdf poppler-utils zip libvulkan1 mesa-vulkan-drivers libgomp1 && \
     dpkg-deb -x /tmp/audiveris.deb / && \
     python3 -m zipfile -e /tmp/deno.zip /usr/local/bin/ && chmod +x /usr/local/bin/deno && \
+    mkdir -p /opt/realesrgan/models && \
+    python3 -m zipfile -e /tmp/realesrgan.zip /opt/realesrgan && chmod +x /opt/realesrgan/realesrgan-ncnn-vulkan && \
     rm -rf /tmp/* /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements-scan.txt ./

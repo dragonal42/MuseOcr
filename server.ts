@@ -215,11 +215,33 @@ async function extractVideoPages(file: string, source: JobSource, duration: numb
     const halves = split ? ["crop=iw/2:ih:0:0", "crop=iw/2:ih:iw/2:0"] : [""];
     for (const half of halves) {
       const png = join(dir, `page-${String(pngs.length + 1).padStart(3, "0")}.png`);
-      // Agrandit les portées pour Audiveris tout en restant sous sa limite de 20 Mpx, y compris en paysage.
-      // 300 dpi déclarés dans le PNG, sinon img2pdf met 96 dpi et Audiveris agrandit encore ×3, au-delà de sa limite de 20 Mpx.
-      const sharpen = source.sharpen ? "unsharp=5:5:0.65:5:5:0" : "";
-      const vf = [crop, half, sharpen, "scale=5500:3508:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos"].filter(Boolean).join(",");
-      await run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", String(t), ...VIDEO_INPUT_OPTIONS, "-i", file, "-map", "0:V:0", "-frames:v", "1", "-vf", vf, "-dpi", "300", png], signal);
+      const scale = "scale=4000:4000:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1";
+      const extract = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", String(t), ...VIDEO_INPUT_OPTIONS, "-i", file, "-map", "0:V:0", "-frames:v", "1"];
+      if (source.sharpen) {
+        const original = join(dir, "esrgan-input.png");
+        const enhanced = join(dir, "esrgan-output.png");
+        const limitInput = "scale='min(iw,2000)':'min(ih,2000)':force_original_aspect_ratio=decrease:force_divisible_by=2";
+        const vf = [crop, half, limitInput].filter(Boolean).join(",");
+        await run([...extract, "-y", "-vf", vf, original], signal);
+        send({ phase: "frames", detail: `Real-ESRGAN : amélioration de la page ${pngs.length + 1}`, progress: i / times.length });
+        await run([
+          process.env.REALESRGAN_BIN || "/opt/realesrgan/realesrgan-ncnn-vulkan",
+          "-i", original, "-o", enhanced, "-n", "realesr-animevideov3", "-s", "4",
+          "-m", process.env.REALESRGAN_MODELS || "/opt/realesrgan/models", "-t", "256", "-j", "1:2:1",
+        ], signal).then(async () => {
+          if (!(await Bun.file(enhanced).exists())) throw new Error("Real-ESRGAN n’a produit aucune image.");
+        }).catch(error => {
+          signal.throwIfAborted();
+          console.error(error);
+          throw new ApiError(422, "realesrgan_failed", "Real-ESRGAN a échoué. Vérifiez le moteur Vulkan du serveur ou relancez sans amélioration IA.");
+        });
+        await run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", enhanced, "-frames:v", "1", "-vf", scale, "-dpi", "300", png], signal);
+        await rm(enhanced);
+        await rm(original);
+      } else {
+        const vf = [crop, half, scale].filter(Boolean).join(",");
+        await run([...extract, "-vf", vf, "-dpi", "300", png], signal);
+      }
       pngs.push(png);
     }
     send({ phase: "frames", detail: `${pngs.length} page${pngs.length > 1 ? "s" : ""} extraite${pngs.length > 1 ? "s" : ""}`, progress: (i + 1) / times.length });
